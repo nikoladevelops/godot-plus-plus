@@ -1,3 +1,4 @@
+"""Generates editor XML docs via Godot --doctool. Run: python tools/generate_xml_docs.py"""
 from __future__ import annotations
 
 import sys
@@ -12,6 +13,7 @@ if str(Path(__file__).resolve().parent) not in sys.path:
 import subprocess
 
 from tools.config_manager import config
+from tools.file_utils import quote_cmd, safe_input
 from tools.paths import DOCS_SOURCE_DIR, PROJECT_ROOT, get_godot_project_dir
 from tools.scons_helpers import clear_screen
 
@@ -40,8 +42,11 @@ def display_warning() -> None:
     print(f"\nTarget Godot Project Directory: {project_dir}")
     print(f"{'!' * 80}")
 
-    choice = input("\nPress Enter to continue, or type 'q' to cancel: ").strip().lower()
-    if choice == "q":
+    choice = safe_input("\nPress Enter to continue, or type 'q' to cancel: ")
+    if choice is None:
+        print("\nCancelled (no input).")
+        sys.exit(0)
+    if choice.strip().lower() == "q":
         print("\nOperation cancelled by user.")
         sys.exit(0)
 
@@ -74,9 +79,13 @@ def print_documentation_guide() -> None:
 
 def validate_project_directory(project_dir: Path) -> bool:
     """Validate that the project directory contains a valid Godot project."""
-    if not project_dir.is_dir() or not (project_dir / "project.godot").is_file():
-        print(f"Error: The project directory at '{project_dir}' is not a valid Godot project.")
-        print("Please check your configuration or run 'Select Godot Project Folder'.")
+    try:
+        if not project_dir.is_dir() or not (project_dir / "project.godot").is_file():
+            print(f"Error: The project directory at '{project_dir}' is not a valid Godot project.")
+            print("Please check your configuration or run 'Select Godot Project Folder'.")
+            return False
+    except OSError as e:
+        print(f"Error checking project dir: {e}")
         return False
     return True
 
@@ -86,40 +95,51 @@ def generate_docs(godot_exec: str, project_dir: Path) -> bool:
     if not validate_project_directory(project_dir):
         return False
 
+    # Pre-validate exe exists (distinguishes bad exe from bad cwd).
+    try:
+        if not Path(godot_exec).exists():
+            print(f"\nERROR: Godot executable not found at '{godot_exec}'. Check active path.")
+            return False
+    except OSError:
+        pass
+
     print(f"\nUsing Godot executable: {godot_exec}")
     print(f"Project directory (CWD): {project_dir}")
     print(f"Documentation output directory: {PROJECT_ROOT}")
 
+    try:
+        cwd_resolved = str(project_dir.resolve())
+        out_resolved = str(PROJECT_ROOT.resolve())
+    except (OSError, RuntimeError):
+        cwd_resolved = str(project_dir)
+        out_resolved = str(PROJECT_ROOT)
+
     command = [
         str(godot_exec),
+        "--headless",
         "--doctool",
-        str(PROJECT_ROOT.resolve()),
+        out_resolved,
         "--gdextension-docs",
     ]
 
-    print(f"Running command: {' '.join(command)}")
+    print(f"Running command: {quote_cmd(command)}")
 
     try:
         result = subprocess.run(
             command,
-            cwd=str(project_dir.resolve()),
+            cwd=cwd_resolved,
             capture_output=True,
             text=True,
-            check=True,
+            check=False,
             encoding="utf-8",
+            errors="replace",
+            timeout=120,
         )
-        print("\nDocumentation generated successfully.")
-        if result.stdout.strip():
-            print(f"Godot Output (stdout):\n{result.stdout.strip()}")
-        return True
-    except subprocess.CalledProcessError as e:
-        print("\nERROR: Failed to generate documentation. Godot exited with an error.")
-        print(f"Error Details (stderr):\n{e.stderr.strip()}")
-        if e.stdout.strip():
-            print(f"Output (stdout):\n{e.stdout.strip()}\n")
-        return False
     except FileNotFoundError:
         print(f"\nERROR: The executable '{godot_exec}' was not found. Please check your active path.")
+        return False
+    except subprocess.TimeoutExpired:
+        print("\nERROR: Godot doctool timed out after 120s (hung?). Close editor/locks and retry.")
         return False
     except OSError as e:
         print(f"\nFile system error while running Godot: {e}\n")
@@ -127,6 +147,25 @@ def generate_docs(godot_exec: str, project_dir: Path) -> bool:
     except Exception as e:  # noqa: BLE001 - Godot execution can fail in many ways, user is informed
         print(f"\nAn unexpected error occurred while running the executable: {e}\n")
         return False
+
+    if result.returncode != 0:
+        print("\nERROR: Failed to generate documentation. Godot exited with an error.")
+        print(f"Error Details (stderr):\n{(result.stderr or '').strip()}")
+        if (result.stdout or "").strip():
+            print(f"Output (stdout):\n{(result.stdout or '').strip()}\n")
+        return False
+
+    print("\nDocumentation generated successfully.")
+    if (result.stdout or "").strip():
+        print(f"Godot Output (stdout):\n{(result.stdout or '').strip()}")
+    # Verify XMLs actually landed (doctool outputs to PROJECT_ROOT/doc_classes).
+    try:
+        xmls = list(DOCS_SOURCE_DIR.glob("*.xml"))
+        if not xmls:
+            print(f"Warning: no XMLs found in {DOCS_SOURCE_DIR} after doctool run.")
+    except OSError:
+        pass
+    return True
 
 
 def main() -> None:
@@ -138,23 +177,29 @@ def main() -> None:
     project_dir = get_godot_project_dir()
 
     if not godot_executable:
-        print("\n[!] ERROR: No active Godot Engine executable path found in configuration.")
-        print("Please run option ('Select Godot Engine Executable Path') from the main setup menu first")
-        print("to configure and select a valid Godot executable before generating documentation.")
-        _ = input("\nPress Enter to exit...")
-        return
+        print("\n[!] ERROR: No active Godot Engine executable path found in configuration.", file=sys.stderr)
+        print(  # noqa: E501
+            "Please run option ('Select Godot Engine Executable Path') from the main setup menu first",
+            file=sys.stderr,
+        )
+        print("to configure and select a valid Godot executable before generating documentation.", file=sys.stderr)
+        _ = safe_input("\nPress Enter to exit...")
+        sys.exit(1)
 
     display_warning()
 
-    if generate_docs(godot_executable, project_dir):
+    ok = generate_docs(godot_executable, project_dir)
+    if ok:
         print(f"\nDone! Check the '{DOCS_SOURCE_DIR}' folder and customize your XML files.")
         print_documentation_guide()
         print(f"Official Documentation Reference: {GODOT_DOCS_URL}")
         print("\nAfter writing your custom documentation inside the files, remember to recompile your project!")
     else:
-        print("\nDocumentation generation process failed.")
+        print("\nDocumentation generation process failed.", file=sys.stderr)
 
-    _ = input("\nPress Enter to exit...")
+    _ = safe_input("\nPress Enter to exit...")
+    # Propagate doctool result so setup.py wizard and CI can branch on it.
+    sys.exit(0 if ok else 1)
 
 
 if __name__ == "__main__":

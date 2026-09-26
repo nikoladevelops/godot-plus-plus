@@ -1,3 +1,4 @@
+"""Switches the Godot target version + API file. Run: python tools/change_godot_target_version.py"""
 from __future__ import annotations
 
 import sys
@@ -13,6 +14,7 @@ import json
 from typing import Any
 
 from tools.config_manager import config
+from tools.file_utils import safe_input
 from tools.gdextension_file_helper import set_compatibility_minimum
 from tools.paths import GDEXTENSION_APIS_PATH, PROJECT_ROOT
 from tools.scons_helpers import run_scons_clean, run_tool_script
@@ -26,16 +28,26 @@ def discover_extension_apis() -> list[dict[str, Any]]:
     Returns a sorted list of dictionaries containing version info and file paths.
     """
     if not GDEXTENSION_APIS_PATH.exists():
-        print(f"Error: Path does not exist: {GDEXTENSION_APIS_PATH}")
+        print(f"Error: Path does not exist: {GDEXTENSION_APIS_PATH}", file=sys.stderr)
         sys.exit(1)
 
     available_versions = []
 
-    # Find all extension_api*.json files inside the directory
-    for file_path in GDEXTENSION_APIS_PATH.glob("extension_api*.json"):
+    # Find all extension_api*.json files inside the directory (case-insensitive).
+    try:
+        low = sorted(GDEXTENSION_APIS_PATH.glob("extension_api*.json"), key=lambda p: p.name.lower())
+        high = sorted(GDEXTENSION_APIS_PATH.glob("extension_api*.JSON"), key=lambda p: p.name.lower())
+        candidates = low + [p for p in high if p not in low]
+    except OSError as e:
+        print(f"Error listing API dir: {e}", file=sys.stderr)
+        sys.exit(1)
+    for file_path in candidates:
         try:
             with open(file_path, "r", encoding="utf-8") as f:
                 data = json.load(f)
+            if not isinstance(data, dict):
+                print(f"Warning: Skipping {file_path.name}: top-level JSON is not an object.", file=sys.stderr)
+                continue
 
             # Extract header version data safely
             header = data.get("header", {})
@@ -48,7 +60,16 @@ def discover_extension_apis() -> list[dict[str, Any]]:
                 minor = data.get("version_minor")
 
             if major is not None and minor is not None:
-                version_str = f"{major}.{minor}"
+                try:
+                    major_i = int(major)
+                    minor_i = int(minor)
+                except (ValueError, TypeError):
+                    print(  # noqa: E501
+                        f"Warning: Skipping {file_path.name}: non-numeric version {major!r}.{minor!r}",
+                        file=sys.stderr,
+                    )
+                    continue
+                version_str = f"{major_i}.{minor_i}"
 
                 # Compute path relative to PROJECT_ROOT
                 try:
@@ -59,27 +80,31 @@ def discover_extension_apis() -> list[dict[str, Any]]:
 
                 available_versions.append({
                     "version": version_str,
-                    "major": major,
-                    "minor": minor,
+                    "major": major_i,
+                    "minor": minor_i,
                     "file_name": file_path.name,
                     "path": file_path,
                     "relative_path": relative_path
                 })
-        except (json.JSONDecodeError, OSError) as e:
-            print(f"Warning: Failed to read {file_path.name}: {e}")
+        except (json.JSONDecodeError, OSError, UnicodeDecodeError) as e:
+            print(f"Warning: Failed to read {file_path.name}: {e}", file=sys.stderr)
 
-    # Sort versions
-    available_versions.sort(key=lambda x: (x["major"], x["minor"]), reverse=True)
+    # Sort versions (numeric, never mixed int/str TypeError).
+    try:
+        available_versions.sort(key=lambda x: (int(x["major"]), int(x["minor"])), reverse=True)
+    except (ValueError, TypeError, KeyError):
+        available_versions.sort(key=lambda x: str(x.get("version", "")), reverse=True)
     return available_versions
 
 
 def select_godot_target_version() -> None:
+    """Lists API versions, saves your pick, cleans + rebuilds the profile."""
     print("Tool For Switching Godot Target Version By @realNikich\n")
 
     versions = discover_extension_apis()
 
     if not versions:
-        print(f"No valid extension_api JSON files found in {GDEXTENSION_APIS_PATH}")
+        print(f"No valid extension_api JSON files found in {GDEXTENSION_APIS_PATH}", file=sys.stderr)
         sys.exit(1)
 
     current_config_version = config.getGodotVersion()
@@ -94,7 +119,11 @@ def select_godot_target_version() -> None:
     print("\nWarning: After changing the Godot target version, you need to recompile your code for the changes to take effect.\n")  # noqa: E501
 
     while True:
-        user_input = input("\nSelect a version number or 'q' to quit: ").strip().lower()
+        _u = safe_input("\nSelect a version number or 'q' to quit: ")
+        if _u is None:
+            print("\nCancelled (no input).")
+            sys.exit(0)
+        user_input = _u.strip().lower()
 
         if user_input == "q":
             print("Operation cancelled. Exiting...")
@@ -105,24 +134,44 @@ def select_godot_target_version() -> None:
             if 1 <= choice_num <= len(versions):
                 selected = versions[choice_num - 1]
 
-                # Save version and relative API path in config.json
-                config.setGodotVersion(selected["version"])
-                config.setExtensionApiPath(selected["relative_path"])
+                # Save version and relative API path in config.json.
+                # Snapshot first: a failure halfway must not leave a
+                # version pointing at the previous version's API file.
+                prev_version = config.getGodotVersion()
+                prev_api_path = config.getExtensionApiPath()
+                try:
+                    config.setGodotVersion(selected["version"])
+                    config.setExtensionApiPath(selected["relative_path"])
+                except ValueError as e:
+                    print(f"\nError: invalid discovered version data: {e}", file=sys.stderr)
+                    try:
+                        config.setGodotVersion(prev_version)
+                        config.setExtensionApiPath(prev_api_path)
+                    except ValueError:
+                        pass
+                    _ = safe_input("\nPress Enter to continue...")
+                    sys.exit(1)
 
-                # Update .gdextension compatibility minimum
-                set_compatibility_minimum(selected["version"])
+                # Update .gdextension compatibility minimum (guard missing manifest).
+                try:
+                    set_compatibility_minimum(selected["version"])
+                except (FileNotFoundError, OSError, UnicodeDecodeError, ValueError) as e:
+                    print(f"Warning: {e} (continuing; sync will recreate on next build).", file=sys.stderr)
 
-                # Clear all old cache
-                run_scons_clean()
+                # Clear all old cache (warn, don't mask: stale objects break version switches).
+                if run_scons_clean() != 0:
+                    print("Warning: SCons clean failed; stale objects may linger.", file=sys.stderr)
 
                 # Run edit build profile script (since a new godot target version was selected the Godot API will be different)  # noqa: E501
-                run_tool_script("edit_build_profile.py")
+                if run_tool_script("edit_build_profile.py") != 0:
+                    print("Warning: build-profile step did not complete.", file=sys.stderr)
 
                 print(f"\nSuccessfully updated to Godot Version {selected['version']}!")
                 print(f"Active API Path: {selected['relative_path']}")
                 print("Please recompile for changes to take effect..")
-                _ = input("\nPress Enter to continue...")
+                _ = safe_input("\nPress Enter to continue...")
                 break
+            print(f"Invalid number! Enter 1-{len(versions)}, or 'q'.")
         else:
             print(f"Invalid selection! Please enter a number between 1 and {len(versions)}, or 'q'.")
 

@@ -1,3 +1,4 @@
+"""Switches hot reloading (reloadable true/false). Run: python tools/toggle_reloadable.py"""
 from __future__ import annotations
 
 import sys
@@ -11,12 +12,14 @@ if str(Path(__file__).resolve().parent) not in sys.path:
 
 
 from tools.config_manager import config
+from tools.file_utils import safe_input
 from tools.gdextension_file_helper import set_reloadable
 from tools.paths import get_gdextension_file_path
 from tools.scons_helpers import clear_screen
 
 
 def display_info_and_recommendations() -> None:
+    """Explains hot reload pros and cons."""
     print("-" * 75)
     print("ABOUT GDEXTENSION HOT RELOADING (reloadable = true / false):")
     print("-" * 75)
@@ -44,6 +47,7 @@ def display_info_and_recommendations() -> None:
 
 
 def toggle_reloadable() -> None:
+    """Writes reloadable = true/false to the manifest."""
     clear_screen()
     print("GDExtension Reloadable Switcher Tool by @realNikich\n")
 
@@ -60,7 +64,14 @@ def toggle_reloadable() -> None:
     print("  [2] Disable Hot Reloading (reloadable = false)")
     print("  [q] Quit without changing")
 
-    choice = input("\nSelect choice (1, 2, or q): ").strip().lower()
+    _raw = safe_input("\nSelect choice (1, 2, or q): ")
+    if _raw is None:
+        print("\nCancelled (no input).")
+        sys.exit(0)
+    choice = _raw.strip().lower()
+    # Accept leading-zero variants ("01") like setup.py's numeric menus do.
+    if choice not in ("q", "1", "2") and choice.lstrip("0") in ("1", "2"):
+        choice = choice.lstrip("0")
 
     if choice == "q":
         print("Operation cancelled.")
@@ -76,20 +87,40 @@ def toggle_reloadable() -> None:
 
     # Save to config.json (JSON native boolean) and .gdextension manifest (reloadable = true/false)
     previous_status = config.getReloadable()
+    # Byte-level backup: restore exact manifest on failure (see toggle_editor_target).
+    try:
+        _manifest_backup = manifest_path.read_bytes()
+    except OSError:
+        _manifest_backup = None
     try:
         set_reloadable(new_status)
         config.setReloadable(new_status)
         status_str = "ENABLED (reloadable = true)" if new_status else "DISABLED (reloadable = false)"
         print(f"\nSuccessfully set Hot Reloading to: {status_str}")
         print(f"Updated tools/config.json and {manifest_path.name}.")
-    except OSError as e:
+    except (OSError, RuntimeError, ValueError) as e:
+        # Restore exact bytes first (authoritative), then config.
+        if _manifest_backup is not None:
+            try:
+                _tmp = manifest_path.with_name(manifest_path.name + ".restore.tmp")
+                _tmp.write_bytes(_manifest_backup)
+                import os as _os
+
+                _os.replace(str(_tmp), str(manifest_path))
+            except OSError:
+                pass
         try:
             config.setReloadable(previous_status)
         except OSError:
             pass
-        print(f"\nError updating .gdextension file: {e}. Check the file is not locked and you have write permission.")
+        print(  # noqa: E501
+            f"\nError updating .gdextension file: {e}. Check the file is not locked and you have write permission.",
+            file=sys.stderr,
+        )
+        _ = safe_input("\nPress Enter to continue...")
+        sys.exit(1)
 
-    _ = input("\nPress Enter to continue...")
+    _ = safe_input("\nPress Enter to continue...")
 
 
 if __name__ == "__main__":

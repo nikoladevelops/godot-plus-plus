@@ -1,3 +1,4 @@
+"""Picks which build profile SCons uses. Run: python tools/select_build_profile.py"""
 from __future__ import annotations
 
 import sys
@@ -11,11 +12,13 @@ if str(Path(__file__).resolve().parent) not in sys.path:
 
 
 from tools.config_manager import config
+from tools.file_utils import safe_input
 from tools.paths import BUILD_PROFILES_DIR
 from tools.scons_helpers import clear_screen, run_scons_clean
 
 
 def select_build_profile() -> None:
+    """Lists build_profiles/*.json and saves your pick."""
     clear_screen()
     print("Select Build Profile Tool by @realNikich\n")
 
@@ -41,14 +44,36 @@ def select_build_profile() -> None:
     print("  profiles! Godot frequently adds new classes or removes deprecated ones between releases.")
     print("-" * 75 + "\n")
 
-    if not BUILD_PROFILES_DIR.exists():
+    try:
         BUILD_PROFILES_DIR.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        print(f"Error: Could not create build profiles dir: {e}", file=sys.stderr)
+        _ = safe_input("\nPress Enter to continue...")
+        return
 
     current_profile = config.getSelectedBuildProfile()
     print("Please Select The New Build Profile")
     print(f"Currently Active Build Profile: {current_profile}\n")
 
-    profiles = sorted(BUILD_PROFILES_DIR.glob("*.json"))
+    try:
+        # Case-insensitive discovery: Linux misses *.JSON, Windows finds it.
+        lower = sorted(BUILD_PROFILES_DIR.glob("*.json"), key=lambda p: p.name.lower())
+        upper = sorted(BUILD_PROFILES_DIR.glob("*.JSON"), key=lambda p: p.name.lower())
+        seen: set[str] = set()
+        profiles = []
+        for p in lower + upper:
+            try:
+                key = str(p.resolve()).lower()
+            except OSError:
+                key = p.name.lower()
+            if key not in seen:
+                seen.add(key)
+                profiles.append(p)
+        profiles.sort(key=lambda p: p.name.lower())
+    except OSError as e:
+        print(f"Error listing profiles: {e}", file=sys.stderr)
+        _ = safe_input("\nPress Enter to continue...")
+        return
 
     print("Which Build Profile Do You Want To Use?")
     print("  [0] None (Include all Godot classes - no profile)")
@@ -60,7 +85,11 @@ def select_build_profile() -> None:
     print("  [q] Quit without changing\n")
 
     while True:
-        user_input = input("Select a build profile or 'q': ").strip().lower()
+        _u = safe_input("Select a build profile or 'q': ")
+        if _u is None:
+            print("\nCancelled (no input).")
+            sys.exit(0)
+        user_input = _u.strip().lower()
 
         if user_input == "q":
             print("Operation cancelled.")
@@ -69,21 +98,34 @@ def select_build_profile() -> None:
         if user_input == "0":
             config.setSelectedBuildProfile("none")
             print("\nBuild Profile set to: None (all classes enabled).")
-            run_scons_clean()
-            _ = input("\nPress Enter to continue...")
+            if run_scons_clean() != 0:
+                print("Warning: SCons clean failed; stale objects may linger.", file=sys.stderr)
+            _ = safe_input("\nPress Enter to continue...")
             return
 
         if user_input.isdigit():
             choice_num = int(user_input)
             if 1 <= choice_num <= len(profiles):
                 selected_file = profiles[choice_num - 1]
+                # Validate JSON before accepting (fail fast, not deep in SCons).
+                try:
+                    import json as _json
+
+                    _json.loads(selected_file.read_text(encoding="utf-8"))
+                except (OSError, UnicodeDecodeError, ValueError) as e:
+                    print(f"\nError: profile {selected_file.name} is corrupt: {e}", file=sys.stderr)
+                    _ = safe_input("\nPress Enter to continue...")
+                    sys.exit(1)
                 config.setSelectedBuildProfile(selected_file.name)
 
                 print(f"\nSuccessfully selected Build Profile: {selected_file.name}")
-                run_scons_clean()
+                if run_scons_clean() != 0:
+                    print("Warning: SCons clean failed; stale objects may linger.", file=sys.stderr)
                 print("Please recompile your project for the profile changes to take effect.")
-                _ = input("\nPress Enter to continue...")
+                _ = safe_input("\nPress Enter to continue...")
                 return
+            print(f"Invalid number! Enter 0-{len(profiles)}, or 'q'.")
+            continue
 
         print(f"Invalid selection! Enter a number between 0 and {len(profiles)}, or 'q'.")
 

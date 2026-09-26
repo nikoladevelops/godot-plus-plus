@@ -1,3 +1,4 @@
+"""Regenerates build profiles from the active Godot API. Run: python tools/edit_build_profile.py"""
 from __future__ import annotations
 
 import sys
@@ -24,28 +25,49 @@ from tools.scons_helpers import clear_screen, run_tool_script
 
 
 def read_file(file_path: Path) -> str:
+    """Reads a text file, exits 1 with a hint when it fails."""
     try:
         return file_path.read_text(encoding="utf-8")
-    except OSError as e:
+    except (OSError, UnicodeDecodeError) as e:
         print(f"Error reading file {file_path}: {e}")
         print("Please check the file exists and you have read permission.")
         sys.exit(1)
 
 
 def write_file(file_path: Path, content: str) -> None:
+    """Writes text safely (tmp file + replace)."""
+    from tools.file_utils import atomic_write_text
+
     try:
-        file_path.write_text(content, encoding="utf-8")
+        atomic_write_text(file_path, content)
     except OSError as e:
         print(f"Error writing file {file_path}: {e}")
         print("Please check the file path and write permission.")
         sys.exit(1)
 
 
+def _safe_prompt_yes_no(prompt: str) -> bool:
+    """Prompt y/n; abort (exit 1) on EOF/Ctrl+C instead of guessing.
+
+    Previously EOF silently answered 'n', so a CI pipe (</dev/null) generated
+    a minimal profile without the user knowing. Aborting is the safe default.
+    """
+    from tools.file_utils import safe_input as _safe
+
+    _r = _safe(prompt)
+    if _r is None:
+        print("\nCancelled (no input).", file=sys.stderr)
+        sys.exit(1)
+    return _r.strip().lower() == "y"
+
+
 def _build_inheritance_map(api: dict[str, Any]) -> dict[str, str | None]:
+    """Class name -> parent name lookup."""
     return {str(cls.get("name", "")): cls.get("inherits") for cls in api.get("classes", []) if isinstance(cls, dict)}
 
 
 def _inherits_from(class_name: str, base_name: str, class_map: Mapping[str, str | None]) -> bool:
+    """True when walking parents reaches the base, e.g. Sprite2D -> Node2D."""
     seen = set()
     current = class_name
     while current and current not in seen:
@@ -60,6 +82,7 @@ def _inherits_from(class_name: str, base_name: str, class_map: Mapping[str, str 
 
 
 def get_all_ancestors(class_name: str, class_map: Mapping[str, str | None]) -> set[str]:
+    """Every parent class up the chain, e.g. Sprite2D -> Node2D."""
     ancestors = set()
     current = class_map.get(class_name)
     seen = set()
@@ -70,9 +93,23 @@ def get_all_ancestors(class_name: str, class_map: Mapping[str, str | None]) -> s
     return ancestors
 
 
+def _load_api_json(api_path: Path) -> dict[str, Any]:
+    """Load extension_api JSON with a friendly error (no raw traceback)."""
+    try:
+        data = json.loads(read_file(api_path))
+    except (json.JSONDecodeError, UnicodeDecodeError, ValueError) as e:
+        print(f"Error: extension API file is corrupt: {api_path}: {e}", file=sys.stderr)
+        print("Try re-selecting the Godot target version to restore it.", file=sys.stderr)
+        sys.exit(1)
+    if not isinstance(data, dict):
+        print(f"Error: extension API file has no top-level object: {api_path}", file=sys.stderr)
+        sys.exit(1)
+    return data
+
+
 def classify_api(api_path: Path) -> tuple[dict[str, set[str]], int]:
-    content = read_file(api_path)
-    api = json.loads(content)
+    """Groups API classes into 2d/3d/xr/networking buckets."""
+    api = _load_api_json(api_path)
     class_map = _build_inheritance_map(api)
 
     buckets: dict[str, set[str]] = {
@@ -119,6 +156,7 @@ def classify_api(api_path: Path) -> tuple[dict[str, set[str]], int]:
 
 
 def find_used_classes(api_path: Path) -> set[str]:
+    """Finds which Godot classes your src/ actually uses."""
     used = set()
 
     # Scan project C++ source files and godot-cpp headers
@@ -129,13 +167,13 @@ def find_used_classes(api_path: Path) -> set[str]:
         PROJECT_ROOT / "godot-cpp" / "src",
     ]
 
-    api_content = read_file(api_path)
-    api = json.loads(api_content)
+    api = _load_api_json(api_path)
     valid_classes = {cls.get("name") for cls in api.get("classes", [])}
 
     filename_to_class: dict[str, str] = {}
 
     def pascal_to_snake(name: str) -> str:
+        """Node2D -> node_2d style helper for header matching."""
         s1 = re.sub(r'(.)([A-Z][a-z]+)', r'\1_\2', name)
         s2 = re.sub(r'([a-z0-9])([A-Z])', r'\1_\2', s1)
         snake = s2.lower().replace('2_d', '2d').replace('3_d', '3d')
@@ -157,10 +195,17 @@ def find_used_classes(api_path: Path) -> set[str]:
             continue
         for root, _, files in os.walk(dir_path):
             for file in files:
-                if not file.endswith(('.cpp', '.h', '.hpp')):
+                # Case-insensitive: Windows returns .CPP/.H names verbatim.
+                if not file.lower().endswith(('.cpp', '.h', '.hpp')):
                     continue
                 path = Path(root) / file
-                content = read_file(path)
+                try:
+                    content = path.read_text(encoding="utf-8")
+                except (OSError, UnicodeDecodeError) as e:
+                    # Best-effort scan: one locked/unreadable file must not
+                    # abort the whole profile generation.
+                    print(f"Warning: skipping unreadable file {path}: {e}", file=sys.stderr)
+                    continue
 
                 # Fast check for include directives
                 for line in content.splitlines():
@@ -183,14 +228,15 @@ def find_used_classes(api_path: Path) -> set[str]:
 
 
 def prompt_extra_disables() -> dict[str, bool]:
+    """Asks which extra groups (xr, ui, …) to strip."""
     extras: dict[str, bool] = {}
     print("\nAdditional Class Filtering Options:")
-    extras["xr"] = input("Do you want to disable XR classes? (y/n): ").strip().lower() == "y"
-    extras["networking"] = input("Do you want to disable Networking-related classes? (y/n): ").strip().lower() == "y"
-    extras["navigation"] = input("Do you want to disable Navigation-related classes? (y/n): ").strip().lower() == "y"
-    extras["editor"] = input("Do you want to disable Editor-only classes? (y/n): ").strip().lower() == "y"
-    extras["animation"] = input("Do you want to disable Animation-related classes? (y/n): ").strip().lower() == "y"
-    extras["ui"] = input("Do you want to disable UI (Control) classes? (y/n): ").strip().lower() == "y"
+    extras["xr"] = _safe_prompt_yes_no("Do you want to disable XR classes? (y/n): ")
+    extras["networking"] = _safe_prompt_yes_no("Do you want to disable Networking-related classes? (y/n): ")
+    extras["navigation"] = _safe_prompt_yes_no("Do you want to disable Navigation-related classes? (y/n): ")
+    extras["editor"] = _safe_prompt_yes_no("Do you want to disable Editor-only classes? (y/n): ")
+    extras["animation"] = _safe_prompt_yes_no("Do you want to disable Animation-related classes? (y/n): ")
+    extras["ui"] = _safe_prompt_yes_no("Do you want to disable UI (Control) classes? (y/n): ")
     return extras
 
 
@@ -200,12 +246,11 @@ def edit_custom_profile(profile_path: Path, api_path: Path) -> None:
         f"\nShould I detect which classes you are using in your source "
         f"files and header files for '{profile_path.name}'? (y/n): "
     )
-    auto_detect = input(prompt).strip().lower() == "y"
+    auto_detect = _safe_prompt_yes_no(prompt)
 
     if auto_detect:
         print(f"\nScanning C++ source files and headers for '{profile_path.name}'... please wait...")
-        api_content = read_file(api_path)
-        api = json.loads(api_content)
+        api = _load_api_json(api_path)
         class_map = _build_inheritance_map(api)
 
         used_classes = find_used_classes(api_path)
@@ -254,11 +299,15 @@ def edit_custom_profile(profile_path: Path, api_path: Path) -> None:
 
 
 def select_new_build_profile() -> None:
-    _ = input("\nPress Enter to continue...")
+    """Hands off to the profile picker after generating."""
+    from tools.file_utils import safe_input as _safe
+
+    _ = _safe("\nPress Enter to continue...")
     run_tool_script("select_build_profile.py")
 
 
 def edit_build_profile() -> None:
+    """Main menu: rebuild 2d/3d/custom profiles from the API."""
     clear_screen()
     print("Edit Build Profile Tool by @realNikich\n")
 
@@ -285,14 +334,23 @@ def edit_build_profile() -> None:
     print("-" * 75 + "\n")
 
 
-    if not BUILD_PROFILES_DIR.exists():
+    try:
         BUILD_PROFILES_DIR.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        print(f"Error: could not create build_profiles dir: {e}")
+        sys.exit(1)
 
     api_path = get_selected_extension_api_path()
-    if not api_path.exists():
+    try:
+        api_exists = api_path.exists()
+    except OSError:
+        api_exists = False
+    if not api_exists:
         print(f"Error: Target Extension API JSON not found at {api_path}")
         print("Please set a valid Godot target version first.")
-        _ = input("\nPress Enter to exit...")
+        from tools.file_utils import safe_input as _safe2
+
+        _ = _safe2("\nPress Enter to exit...")
         sys.exit(1)
 
     print(  # noqa: E501
@@ -308,7 +366,13 @@ def edit_build_profile() -> None:
     print("  [3] Custom User Profiles...")
     print("  [q] Quit")
 
-    choice = input("\nEnter choice (1-3 or q): ").strip().lower()
+    from tools.file_utils import safe_input as _safe3
+
+    _c = _safe3("\nEnter choice (1-3 or q): ")
+    if _c is None:
+        print("\nCancelled (no input).")
+        sys.exit(0)
+    choice = _c.strip().lower()
 
     if choice == "q":
         print("Operation cancelled.")
@@ -363,18 +427,30 @@ def edit_build_profile() -> None:
         select_new_build_profile()
 
     elif choice == "3":
-        # Dynamic Custom Profiles menu
-        custom_files = sorted(
-            p for p in BUILD_PROFILES_DIR.glob("*.json")
-            if p.name not in {"2d_build_profile.json", "3d_build_profile.json"}
-        )
+        # Dynamic Custom Profiles menu (case-insensitive like select_build_profile.py).
+        seen_profiles: set[str] = set()
+        custom_files = []
+        for pattern in ("*.json", "*.JSON"):
+            for p in sorted(BUILD_PROFILES_DIR.glob(pattern), key=lambda q: q.name.lower()):
+                try:
+                    key = str(p.resolve()).lower()
+                except OSError:
+                    key = p.name.lower()
+                if key not in seen_profiles and p.name not in {"2d_build_profile.json", "3d_build_profile.json"}:
+                    seen_profiles.add(key)
+                    custom_files.append(p)
+        custom_files.sort(key=lambda p: p.name.lower())
 
         print("\nCustom Profiles in build_profiles/:")
         for idx, pf in enumerate(custom_files, start=1):
             print(f"  [{idx}] {pf.name}")
         print(f"  [{len(custom_files) + 1}] Create New Custom Profile (.json)")
 
-        cust_choice = input(f"\nSelect a file to edit (1-{len(custom_files) + 1}): ").strip()
+        _cc = _safe3(f"\nSelect a file to edit (1-{len(custom_files) + 1}): ")
+        if _cc is None:
+            print("\nCancelled.")
+            return
+        cust_choice = _cc.strip()
 
         if cust_choice.isdigit():
             c_num = int(cust_choice)
@@ -383,7 +459,11 @@ def edit_build_profile() -> None:
                 edit_custom_profile(selected_profile, api_path)
                 select_new_build_profile()
             elif c_num == len(custom_files) + 1:
-                new_name = input("Enter new profile filename (e.g., build_profile.json): ").strip()
+                _nn = _safe3("Enter new profile filename (e.g., build_profile.json): ")
+                if _nn is None or not _nn.strip():
+                    print("Invalid filename.")
+                    return
+                new_name = _nn.strip()
                 if not new_name:
                     print("Invalid filename.")
                     return
@@ -409,7 +489,7 @@ def edit_build_profile() -> None:
 
     else:
         print("Invalid option selected.")
-        _ = input("\nPress Enter to continue...")
+        _ = _safe3("\nPress Enter to continue...")
 
 
 if __name__ == "__main__":

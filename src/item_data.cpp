@@ -5,8 +5,10 @@
 using namespace godot;
 
 // Setters and Getters
-String ItemData::get_name() const { return name; }
-void ItemData::set_name(const String &p_name) { name = p_name; }
+// Renamed from get_name/set_name: Resource already provides those for
+// resource_name, so shadowing them would split state (see header note).
+String ItemData::get_item_name() const { return item_name; }
+void ItemData::set_item_name(const String &p_name) { item_name = p_name; }
 
 String ItemData::get_description() const { return description; }
 void ItemData::set_description(const String &p_description) { description = p_description; }
@@ -18,7 +20,7 @@ void ItemData::spawn_stuff() {
     // memnew() creates an object. If not added to the scene tree via add_child(),
     // it MUST be manually freed to avoid memory leaks.
     Node *my_node = memnew(Node);
-    my_node->set_name(name);
+    my_node->set_name(item_name);
 
     UtilityFunctions::print("Spawned temporary node: ", my_node->get_name());
 
@@ -31,9 +33,11 @@ void ItemData::spawn_custom_scene(Ref<PackedScene> p_scene) {
         Node *instance = p_scene->instantiate();
         if (instance) {
             UtilityFunctions::print("Valid instance created!");
-            // Remember: If you add this to the tree, you don't call memdelete.
-            // If you DON'T add it to the tree, call instance->queue_free() or memdelete(instance).
-            instance->queue_free();
+            // Demo never adds this to the SceneTree, so queue_free() is wrong:
+            // queue_free() only works for nodes inside the tree (it queues via
+            // SceneTree::queue_delete). For orphans use memdelete/free directly.
+            // If you DO add_child(instance), then use queue_free() instead.
+            memdelete(instance);
         }
     } else {
         UtilityFunctions::print("Invalid PackedScene provided!");
@@ -41,9 +45,11 @@ void ItemData::spawn_custom_scene(Ref<PackedScene> p_scene) {
 }
 
 void ItemData::print_node_name(Node *p_node) {
-    if (p_node) {
-        UtilityFunctions::print(p_node->get_name());
+    if (p_node == nullptr) {
+        UtilityFunctions::print("print_node_name: null node provided!");
+        return;
     }
+    UtilityFunctions::print(p_node->get_name());
 }
 
 void ItemData::print_resource_name(Ref<Resource> p_res) {
@@ -54,7 +60,7 @@ void ItemData::print_resource_name(Ref<Resource> p_res) {
 
 void ItemData::print_all_node_names(const TypedArray<Node> &p_arr) {
     for (const Variant &item : p_arr) {
-        Node *actual_node = Object::cast_to<Node>(item);
+        Node *actual_node = Object::cast_to<Node>(static_cast<Object *>(item));
         if (actual_node) {
             UtilityFunctions::print(actual_node->get_name());
         }
@@ -63,7 +69,7 @@ void ItemData::print_all_node_names(const TypedArray<Node> &p_arr) {
 
 void ItemData::modify_all_node_names(const TypedArray<Node> &p_arr, const String &p_new_name) {
     for (const Variant &item : p_arr) {
-        Node *actual_node = Object::cast_to<Node>(item);
+        Node *actual_node = Object::cast_to<Node>(static_cast<Object *>(item));
         if (actual_node) {
             actual_node->set_name(p_new_name);
         }
@@ -71,9 +77,11 @@ void ItemData::modify_all_node_names(const TypedArray<Node> &p_arr, const String
 }
 
 void ItemData::modify_all_node_names_wrong_way(TypedArray<Node> p_arr, String p_new_name) {
-    // Note: passing by value makes unnecessary copies of the TypedArray (which contains Variants).
+    // Intentionally by-value (teaching demo): copying the TypedArray handle is
+    // cheap (CoW) but iterating by value copies every Variant element.
+    // Contrast with modify_all_node_names() above (const-ref + const-ref loop).
     for (Variant item : p_arr) {
-        Node *actual_node = Object::cast_to<Node>(item);
+        Node *actual_node = Object::cast_to<Node>(static_cast<Object *>(item));
         if (actual_node) {
             actual_node->set_name(p_new_name);
         }
@@ -81,10 +89,18 @@ void ItemData::modify_all_node_names_wrong_way(TypedArray<Node> p_arr, String p_
 }
 
 TypedArray<int> ItemData::create_10k_numbers(int p_min, int p_max) {
+    // Guard inverted range: randi_range() errors/returns 0 otherwise.
+    if (p_min > p_max) {
+        UtilityFunctions::push_warning("create_10k_numbers: min > max, swapping values.");
+        int tmp = p_min;
+        p_min = p_max;
+        p_max = tmp;
+    }
     TypedArray<int> arr;
     arr.resize(10000);
 
-    Ref<RandomNumberGenerator> rng = memnew(RandomNumberGenerator);
+    Ref<RandomNumberGenerator> rng;
+    rng.instantiate();
     rng->randomize();
 
     for (int i = 0; i < 10000; i++) {
@@ -94,9 +110,9 @@ TypedArray<int> ItemData::create_10k_numbers(int p_min, int p_max) {
 }
 
 void ItemData::_bind_methods() {
-    ClassDB::bind_method(D_METHOD("get_name"), &ItemData::get_name);
-    ClassDB::bind_method(D_METHOD("set_name", "name"), &ItemData::set_name);
-    ADD_PROPERTY(PropertyInfo(Variant::STRING, "name"), "set_name", "get_name");
+    ClassDB::bind_method(D_METHOD("get_item_name"), &ItemData::get_item_name);
+    ClassDB::bind_method(D_METHOD("set_item_name", "name"), &ItemData::set_item_name);
+    ADD_PROPERTY(PropertyInfo(Variant::STRING, "item_name"), "set_item_name", "get_item_name");
 
     ClassDB::bind_method(D_METHOD("get_description"), &ItemData::get_description);
     ClassDB::bind_method(D_METHOD("set_description", "description"), &ItemData::set_description);

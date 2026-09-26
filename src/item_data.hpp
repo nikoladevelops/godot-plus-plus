@@ -19,14 +19,10 @@ class ItemData : public Resource {
 protected:
     static void _bind_methods();
 
-private:
-    String name = "Default Item";
-    String description = "This is a default item description.";
-    int price = 0;
-
-    // Getters and Setters
-    String get_name() const;
-    void set_name(const String &p_name);
+public:
+    // Getters and Setters (public: bound to Godot ClassDB, must be callable from GDScript)
+    String get_item_name() const;
+    void set_item_name(const String &p_name);
 
     String get_description() const;
     void set_description(const String &p_description);
@@ -43,7 +39,16 @@ private:
     // Array handling
     void print_all_node_names(const TypedArray<Node> &p_arr);
     void modify_all_node_names(const TypedArray<Node> &p_arr, const String &p_new_name);
+    // Intentionally by-value: this is the "wrong way" teaching demo (extra
+    // TypedArray handle + per-element Variant copies vs const-ref above).
     void modify_all_node_names_wrong_way(TypedArray<Node> p_arr, String p_new_name);
 
     TypedArray<int> create_10k_numbers(int p_min, int p_max);
+
+private:
+    // Called `item_name`, not `name`: Resource already has get_name()/set_name()
+    // for resource_name, and shadowing it splits state in two.
+    String item_name = "Default Item";
+    String description = "This is a default item description.";
+    int price = 0;
 };

@@ -1,3 +1,4 @@
+"""Toggles debug symbols (yes/no) in config. Run: python tools/toggle_debug_symbols.py"""
 from __future__ import annotations
 
 import sys
@@ -11,6 +12,7 @@ if str(Path(__file__).resolve().parent) not in sys.path:
 
 
 from tools.config_manager import config
+from tools.file_utils import safe_input
 from tools.scons_helpers import clear_screen
 
 if __name__ == "__main__":
@@ -45,7 +47,11 @@ if __name__ == "__main__":
     print("   files, allowing breakpoints and stack trace inspections.")
     print("-----------------------------------------------------------------\n")
 
-    choice = input("Do you want to enable debug symbols? (y/n) or type 'q' to quit: ").strip().lower()
+    _raw = safe_input("Do you want to enable debug symbols? (y/n) or type 'q' to quit: ")
+    if _raw is None:
+        print("\nCancelled (no input).")
+        sys.exit(0)
+    choice = _raw.strip().lower()
 
     if choice == 'q':
         print("Quitting...")
@@ -59,10 +65,10 @@ if __name__ == "__main__":
         print("\n[SUCCESS] Debug symbols DISABLED in config.json.")
     else:
         print("\nInvalid choice. Operation cancelled.")
-        _ = input("\nPress Enter to continue...")
-        sys.exit(0)
+        _ = safe_input("\nPress Enter to continue...")
+        sys.exit(1)
 
     print("\n" + "=" * 65)
     print("You MUST recompile your plugin for these changes to take effect.")
     print("=" * 65)
-    _ = input("\nPress Enter to exit...")
+    _ = safe_input("\nPress Enter to exit...")

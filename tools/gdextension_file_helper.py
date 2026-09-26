@@ -1,3 +1,4 @@
+"""Edits the .gdextension manifest (targets, reloadable, icons). Run: imported by tools."""
 from __future__ import annotations
 
 import sys
@@ -12,6 +13,7 @@ if str(Path(__file__).resolve().parent) not in sys.path:
 import filecmp
 import re
 
+from tools.file_utils import atomic_write_text
 from tools.paths import get_gdextension_file_path, get_plugin_dir
 
 
@@ -20,43 +22,74 @@ def sync_gdextension_to_target_project() -> None:
     Copies the master source .gdextension file from the template workspace root
     into the active target Godot project's plugin folder if they differ or if it's missing.
     Also removes any stale Godot import cache (.import) files to force a clean re-import.
+    Cross-OS: atomic copy, handles spaces/drives/locks.
     """
     source_path = get_gdextension_file_path()
     if not source_path.exists():
+        print(f"Warning: master .gdextension not found at {source_path}, skipping sync.", file=sys.stderr)
         return
 
-    plugin_dir = get_plugin_dir()
-    plugin_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        plugin_dir = get_plugin_dir()
+        plugin_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        print(f"Warning: could not create plugin dir: {e}", file=sys.stderr)
+        return
 
     dest_path = plugin_dir / source_path.name
-    import_file_path = Path(f"{dest_path}.import")
+    import_file_path = dest_path.with_name(dest_path.name + ".import")
 
-    needs_copy = False
-    if not dest_path.exists():
+    try:
         needs_copy = True
-    else:
-        if not filecmp.cmp(source_path, dest_path, shallow=False):
-            needs_copy = True
+        if dest_path.exists():
+            try:
+                needs_copy = not filecmp.cmp(str(source_path), str(dest_path), shallow=False)
+            except OSError:
+                needs_copy = True
+    except OSError as e:
+        print(f"Warning: could not compare manifests: {e}", file=sys.stderr)
+        needs_copy = True
 
     if needs_copy:
-        plugin_dir.mkdir(parents=True, exist_ok=True)
-        dest_path.write_text(source_path.read_text(encoding="utf-8"), encoding="utf-8")
+        try:
+            content = source_path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as e:
+            print(f"Warning: could not read master manifest {source_path}: {e}", file=sys.stderr)
+            return
+        try:
+            atomic_write_text(dest_path, content)
+        except OSError as e:
+            print(f"Warning: could not sync manifest (locked?): {e}", file=sys.stderr)
+            return
         print(f"Synced .gdextension manifest to target project: {dest_path}")
 
-        if import_file_path.exists():
-            try:
+        try:
+            if import_file_path.exists():
                 import_file_path.unlink()
                 print(f"Removed stale import cache: {import_file_path}")
-            except OSError as e:
-                print(f"Warning: Could not remove import file: {e}")
+        except OSError as e:
+            print(f"Warning: Could not remove import file: {e}")
+
 
 def purge_old_project_gdextension(old_name: str) -> None:
     """
     Safely purges the old plugin's .gdextension and .uid files from the target project directory
     to prevent file-locking conflicts or stale metadata when renaming.
+    Guards glob metachars + traversal in old_name.
     """
-    plugin_dir = get_plugin_dir().parent / old_name  # parent of plugin dir is addons/
-    if not plugin_dir.exists():
+    # Sanitize: only allow safe plugin names (lowercase alnum + underscore).
+    if not re.fullmatch(r"[a-z0-9_]+", old_name):
+        print(f"Warning: refusing to purge unsafe old plugin name: {old_name!r}", file=sys.stderr)
+        return
+    try:
+        plugin_dir = get_plugin_dir().parent / old_name  # parent of plugin dir is addons/
+    except OSError as e:
+        print(f"Warning: could not resolve plugin dir: {e}", file=sys.stderr)
+        return
+    try:
+        if not plugin_dir.exists():
+            return
+    except OSError:
         return
 
     for ext_file in plugin_dir.glob(f"{old_name}.gdextension*"):
@@ -67,50 +100,68 @@ def purge_old_project_gdextension(old_name: str) -> None:
             print(f"Warning: Could not remove locked file {ext_file.name}: {e}")
 
 
+def _split_section_header(stripped: str) -> str | None:
+    """Normalize a section header for comparison, or None if not a header.
+
+    Tolerant of trailing `;` comments, inner whitespace (`[ libraries ]`),
+    and case (`[LIBRARIES]`). Without this, a hand-commented `[libraries] ;
+    note` silently disables all key rewrites in that section.
+    """
+    if not (stripped.startswith("[") and "]" in stripped):
+        return None
+    inner = stripped[1:stripped.index("]")].strip().lower()
+    if not inner or any(c in inner for c in "[]"):
+        return None
+    return f"[{inner}]"
+
+
 def set_editor_target_mode(mode: str, file_path: Path | None = None, sync: bool = True) -> None:
     """
     Updates all `.debug` target entries in [libraries] and [dependencies] inside the
     .gdextension file to point to either 'template_debug' binaries (mode="debug")
     or 'template_release' binaries (mode="release").
+    Only rewrites the key's own line (ignores ;-comments), atomic write.
     """
+    if mode not in ("debug", "release"):
+        raise ValueError(f"mode must be 'debug' or 'release', got {mode!r}")
     target_path = get_target_gdextension_path(file_path)
 
     if not target_path.exists():
         raise FileNotFoundError(f"GDExtension file not found at: {target_path}")
 
-    content = target_path.read_text(encoding="utf-8")
+    try:
+        # Preserve original newline style for read, normalize to LF on write
+        # (repo enforces LF via .gitattributes).
+        content = target_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as e:
+        raise OSError(f"Could not read {target_path}: {e}") from e
     lines = content.splitlines()
     updated_lines = []
 
     current_section = ""
-    in_debug_block = False
 
     for line in lines:
         stripped = line.strip()
 
-        if stripped.startswith("[") and stripped.endswith("]"):
-            current_section = stripped.lower()
-            in_debug_block = False
+        header = _split_section_header(stripped)
+        if header is not None:
+            current_section = header
             updated_lines.append(line)
             continue
 
-        if current_section in ["[libraries]", "[dependencies]"]:
-            if "=" in line and not stripped.startswith(";"):
+        if current_section in ("[libraries]", "[dependencies]"):
+            # Skip ;-comments entirely (never rewrite commented examples).
+            if not stripped.startswith(";") and "=" in line:
                 key_part = line.split("=", 1)[0].strip()
-                in_debug_block = ".debug" in key_part
-
-            if in_debug_block:
-                if mode == "release":
-                    line = line.replace("template_debug", "template_release")
-                else:
-                    line = line.replace("template_release", "template_debug")
-
-            if "}" in line:
-                in_debug_block = False
+                if ".debug" in key_part:
+                    if mode == "release":
+                        line = line.replace("template_debug", "template_release")
+                    else:
+                        line = line.replace("template_release", "template_debug")
 
         updated_lines.append(line)
 
-    target_path.write_text("\n".join(updated_lines) + "\n", encoding="utf-8")
+    atomic_write_text(target_path, "\n".join(updated_lines) + "\n")
 
     if sync:
         sync_gdextension_to_target_project()
@@ -124,34 +175,57 @@ def force_editor_target_to_release(file_path: Path | None = None) -> None:
     set_editor_target_mode("release", file_path=file_path, sync=False)
 
 
+def _replace_or_insert_config_key(content: str, key: str, new_line: str, pattern: str) -> str:
+    """Replace active (non-comment) key lines, else insert under [configuration] (CRLF-safe)."""
+    lines = content.splitlines()
+    out: list[str] = []
+    replaced = False
+    for line in lines:
+        stripped = line.strip()
+        # Match only active lines, never ;-comments.
+        if not stripped.startswith(";") and re.match(pattern, stripped, flags=re.IGNORECASE):
+            # Preserve leading whitespace.
+            indent = line[: len(line) - len(line.lstrip())]
+            out.append(f"{indent}{new_line}")
+            replaced = True
+        else:
+            out.append(line)
+    if replaced:
+        return "\n".join(out) + "\n"
+    # Insert under [configuration] header (tolerant: case, inner whitespace,
+    # trailing comments). Falls back to prepending a fresh section.
+    for i, line in enumerate(out):
+        if _split_section_header(line.strip()) == "[configuration]":
+            out.insert(i + 1, new_line)
+            return "\n".join(out) + "\n"
+    return "[configuration]\n" + new_line + "\n\n" + "\n".join(out) + "\n"
+
+
 def set_reloadable(reloadable: bool, file_path: Path | None = None) -> None:
     """
     Updates or inserts the `reloadable` key under [configuration]
     in the .gdextension manifest using strict lowercase booleans (reloadable = true / false).
+    Ignores ;-commented examples, handles TRUE/FALSE case-insensitively, atomic write.
     """
     target_path = get_target_gdextension_path(file_path)
 
     if not target_path.exists():
         raise FileNotFoundError(f"GDExtension file not found at: {target_path}")
 
-    content = target_path.read_text(encoding="utf-8")
+    try:
+        content = target_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as e:
+        raise OSError(f"Could not read {target_path}: {e}") from e
     value_str = "true" if reloadable else "false"
 
-    pattern = r'(reloadable\s*=\s*)(true|false|True|False)'
+    updated_content = _replace_or_insert_config_key(
+        content,
+        "reloadable",
+        f"reloadable = {value_str}",
+        r"reloadable\s*=\s*(true|false)\b",
+    )
 
-    if re.search(pattern, content):
-        updated_content = re.sub(pattern, f'\\g<1>{value_str}', content)
-    else:
-        if "[configuration]" in content:
-            updated_content = content.replace(
-                "[configuration]\n",
-                f'[configuration]\nreloadable = {value_str}\n',
-                1,
-            )
-        else:
-            updated_content = f'[configuration]\nreloadable = {value_str}\n\n' + content
-
-    target_path.write_text(updated_content, encoding="utf-8")
+    atomic_write_text(target_path, updated_content)
     sync_gdextension_to_target_project()
 
 
@@ -172,22 +246,29 @@ def set_compatibility_minimum(
     if not target_path.exists():
         raise FileNotFoundError(f"GDExtension file not found at: {target_path}")
 
-    content = target_path.read_text(encoding="utf-8")
-    pattern = r'(compatibility_minimum\s*=\s*")[^"]*(")'
-
-    if re.search(pattern, content):
-        updated_content = re.sub(pattern, f'\\g<1>{min_version}\\g<2>', content)
+    try:
+        content = target_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as e:
+        raise OSError(f"Could not read {target_path}: {e}") from e
+    # Match active lines only; _replace helper handles comments.
+    if re.search(r"(?m)^\s*compatibility_minimum\s*=\s*\"[^\"]*\"", content):
+        updated_content = re.sub(
+            r'(?m)^(\s*)compatibility_minimum\s*=\s*"[^"]*"',
+            f'\\g<1>compatibility_minimum = "{min_version}"',
+            content,
+            count=1,
+        )
+        if not updated_content.endswith("\n"):
+            updated_content += "\n"
     else:
-        if "[configuration]" in content:
-            updated_content = content.replace(
-                "[configuration]\n",
-                f'[configuration]\ncompatibility_minimum = "{min_version}"\n',
-                1,
-            )
-        else:
-            updated_content = f'[configuration]\ncompatibility_minimum = "{min_version}"\n\n' + content
+        updated_content = _replace_or_insert_config_key(
+            content,
+            "compatibility_minimum",
+            f'compatibility_minimum = "{min_version}"',
+            r"compatibility_minimum\s*=\s*\"[^\"]*\"",
+        )
 
-    target_path.write_text(updated_content, encoding="utf-8")
+    atomic_write_text(target_path, updated_content)
     sync_gdextension_to_target_project()
 
 
@@ -196,26 +277,32 @@ def update_section_in_gdextension(
 ) -> None:
     """
     Safely replaces or appends a target section (e.g., [icons]) inside a .gdextension file.
+    Header match is case/whitespace-insensitive; atomic write.
     """
     target_path = get_target_gdextension_path(file_path)
 
     if not target_path.exists():
         raise FileNotFoundError(f"GDExtension file not found at: {target_path}")
 
-    lines = target_path.read_text(encoding="utf-8").splitlines()
+    try:
+        lines = target_path.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError) as e:
+        raise OSError(f"Could not read {target_path}: {e}") from e
 
     new_lines: list[str] = []
     inside_target_section = False
-    target_header = f"[{section_name}]"
+    target_header_norm = f"[{section_name.strip().lower()}]"
 
     for line in lines:
         stripped = line.strip()
-        if stripped == target_header:
-            inside_target_section = True
-            continue
-
-        if inside_target_section and stripped.startswith("[") and stripped.endswith("]"):
-            inside_target_section = False
+        # Header detection: case-insensitive, whitespace- and comment-tolerant.
+        header = _split_section_header(stripped)
+        if header is not None:
+            if header == target_header_norm:
+                inside_target_section = True
+                continue
+            elif inside_target_section:
+                inside_target_section = False
 
         if not inside_target_section:
             new_lines.append(line)
@@ -225,10 +312,10 @@ def update_section_in_gdextension(
     section_entries = [
         f'{key} = "{value}"' for key, value in sorted(key_value_pairs.items())
     ]
-    new_section_block = f"\n\n{target_header}\n" + "\n".join(section_entries) + "\n"
+    new_section_block = f"\n\n[{section_name}]\n" + "\n".join(section_entries) + "\n"
 
     final_content = clean_content + new_section_block
-    target_path.write_text(final_content, encoding="utf-8")
+    atomic_write_text(target_path, final_content)
     sync_gdextension_to_target_project()
 
 

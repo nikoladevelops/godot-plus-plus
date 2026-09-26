@@ -1,3 +1,4 @@
+"""Switches LTO mode for release builds. Run: python tools/change_lto_mode.py"""
 from __future__ import annotations
 
 import sys
@@ -11,10 +12,12 @@ if str(Path(__file__).resolve().parent) not in sys.path:
 
 
 from tools.config_manager import config
+from tools.file_utils import safe_input
 from tools.scons_helpers import clear_screen
 
 
 def change_lto_setting() -> None:
+    """Saves LTO mode (none/auto/thin/full) for release builds."""
     clear_screen()
     print("Configure Link Time Optimization (LTO) Tool by @realNikich")
 
@@ -39,7 +42,11 @@ def change_lto_setting() -> None:
     print("  [q] Quit without changing")
 
     while True:
-        user_input = input("\nSelect an option (1-4) or 'q' to quit: ").strip().lower()
+        _u = safe_input("\nSelect an option (1-4) or 'q' to quit: ")
+        if _u is None:
+            print("\nCancelled (no input).")
+            sys.exit(0)
+        user_input = _u.strip().lower()
 
         if user_input == "q":
             print("Operation cancelled. Exiting...")
@@ -49,11 +56,19 @@ def change_lto_setting() -> None:
             choice_num = int(user_input)
             if 1 <= choice_num <= len(options):
                 selected_mode = options[choice_num - 1][0]
-                config.setLtoMode(selected_mode)
+                try:
+                    config.setLtoMode(selected_mode)
+                except ValueError as e:
+                    print(f"\nError: {e}")
+                    continue
 
                 print(f"\nSuccessfully set LTO Mode to '{selected_mode}'!")
-                _ = input("\nPress Enter to continue...")
+                if selected_mode == "thin":
+                    print("Note: 'thin' requires Clang/LLVM or GCC; MSVC supports only none/auto/full.")
+                _ = safe_input("\nPress Enter to continue...")
                 return
+            print(f"Invalid number! Enter 1-{len(options)}, or 'q'.")
+            continue
 
         print(f"Invalid selection! Please enter a number between 1 and {len(options)}, or 'q'.")
 

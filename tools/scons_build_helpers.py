@@ -1,3 +1,4 @@
+"""Shared SCons bits (sources, profile, lib filename). Run: imported by SConstruct."""
 from __future__ import annotations
 
 import sys
@@ -23,17 +24,28 @@ from tools.paths import BUILD_PROFILES_DIR
 
 
 def find_sources(dirs: list[str], exts: list[str]) -> list[str]:
-    """Recursively searches the specified directories for source files."""
+    """Collects source files, e.g. find_sources(['src'], ['.cpp']) -> ['src/a.cpp']. Case-insensitive."""
     sources: list[str] = []
+    lowered_exts = tuple(e.lower() for e in exts)
     for d in dirs:
         dir_path = Path(d)
-        # Keep os.walk for now - it handles symlink loops correctly on Windows
-        if not dir_path.exists():
+        # os.walk with followlinks=False: symlink loops can't hang us.
+        try:
+            if not dir_path.exists():
+                print(f"Warning: source dir not found, skipping: {d}", file=sys.stderr)
+                continue
+        except OSError as e:
+            print(f"Warning: cannot stat source dir {d}: {e}", file=sys.stderr)
             continue
-        for root, _, files in os.walk(dir_path, followlinks=False):
+        try:
+            walker = os.walk(dir_path, followlinks=False)
+        except OSError as e:
+            print(f"Warning: cannot walk source dir {d}: {e}", file=sys.stderr)
+            continue
+        for root, _, files in walker:
             root_path = Path(root)
             for file in files:
-                if any(file.endswith(ext) for ext in exts):
+                if file.lower().endswith(lowered_exts):
                     sources.append(str(root_path / file))
     return sources
 
@@ -49,8 +61,19 @@ def setup_build_environment(env: Any, opts: Any) -> None:
     """Configures build profiles and updates environment options."""
     selected_profile = config.getSelectedBuildProfile()
     if selected_profile != "none":
-        env["build_profile"] = str(BUILD_PROFILES_DIR / selected_profile)
-        print(f"Selected build profile: {selected_profile}\n")
+        # Guard traversal + missing file: fail fast with clear message instead of
+        # obscure SCons error deep inside godot-cpp.
+        profile_name = Path(selected_profile).name
+        if profile_name != selected_profile or ".." in selected_profile.replace("\\", "/").split("/"):
+            raise ValueError(f"Invalid build profile name (no paths/traversal allowed): {selected_profile!r}")
+        profile_path = BUILD_PROFILES_DIR / profile_name
+        if not profile_path.is_file():
+            raise FileNotFoundError(
+                f"Selected build profile not found: {profile_path}. "
+                f"Choose one via setup.py > Select Build Profile."
+            )
+        env["build_profile"] = str(profile_path)
+        print(f"Selected build profile: {profile_name}\n")
     else:
         print("No selected build profile\n")
 
@@ -59,11 +82,17 @@ def setup_build_environment(env: Any, opts: Any) -> None:
 
 def get_library_filename(env: Any, libname: str, precision: str) -> str:
     """Computes standard library suffix and filename conventions based on platform/target."""
+    try:
+        platform = env['platform']
+        target = env['target']
+    except KeyError as e:
+        raise ValueError(f"SCons environment is missing required key {e}. Did godot-cpp SConstruct load?") from e
     arch_suffix = f".{env['arch']}" if env.get('arch') and env['arch'] != 'universal' else ''
-    threads_val = str(env.get('threads', 'no')).strip().lower()
-    threads_suffix = '.threads' if env['platform'] == 'web' and threads_val in ('yes', 'true') else ''
+    # Default 'yes' matches godot-cpp BoolVariable threads default True; only Web uses suffix.
+    threads_val = str(env.get('threads', 'yes')).strip().lower()
+    threads_suffix = '.threads' if platform == 'web' and threads_val in ('yes', 'true', '1', 'on') else ''
 
-    suffix = f".{env['platform']}.{env['target']}{arch_suffix}{threads_suffix}.{precision}"
+    suffix = f".{platform}.{target}{arch_suffix}{threads_suffix}.{precision}"
     return f"{env.subst('$SHLIBPREFIX')}{libname}{suffix}{env.subst('$SHLIBSUFFIX')}"
 
 
@@ -73,5 +102,7 @@ def get_target_install_dir(env: Any) -> Path:
     try:
         install_dir.mkdir(parents=True, exist_ok=True)
     except OSError as e:
-        print(f"Warning: could not create install dir {install_dir}: {e}", file=sys.stderr)
+        raise OSError(f"Could not create install dir {install_dir}: {e}. Check drive/permissions.") from e
+    if not install_dir.is_dir():
+        raise OSError(f"Install dir is not a directory after mkdir: {install_dir}")
     return install_dir

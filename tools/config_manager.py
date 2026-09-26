@@ -1,3 +1,4 @@
+"""Reads/writes tools/config.json. Run: imported by every tool, never directly."""
 from __future__ import annotations
 
 import json
@@ -46,6 +47,8 @@ class _PluginConfig:
         self.config_path: Path = config_path if config_path is not None else _get_config_path()
 
         # Use cast for empty list so Pyright knows it is list[SavedPathEntry] not list[Unknown]
+        # NOTE: defaults match shipped tools/config.json (2d profile, empty project
+        # folder meaning test_project via paths.get_godot_project_dir()).
         self.data: PluginConfigData = {
             "pluginName": "plugin_name",
             "godotVersion": "4.7",
@@ -53,7 +56,7 @@ class _PluginConfig:
             "savedGodotPaths": cast(list[SavedPathEntry], []),
             "godotProjectFolder": "",
             "ltoMode": "none",
-            "selectedBuildProfile": "build_profile.json",
+            "selectedBuildProfile": "2d_build_profile.json",
             "extensionApiPath": "godot-cpp/gdextension/extension_api.json",
             "reloadable": True,
             "editorTargetMode": "debug",
@@ -63,7 +66,7 @@ class _PluginConfig:
         if self.config_path.exists():
             try:
                 self._read_config()
-            except (json.JSONDecodeError, OSError) as e:
+            except (json.JSONDecodeError, OSError, UnicodeDecodeError) as e:
                 print(f"Warning: config.json exists but unreadable ({e}), recreating.", file=sys.stderr)
                 self._save_config()
         else:
@@ -73,98 +76,167 @@ class _PluginConfig:
         try:
             with open(self.config_path, "r", encoding="utf-8") as f:
                 loaded = json.load(f)
-                # json.load returns Any, cast to typed dict so subsequent gets are typed
-                self.data = cast(PluginConfigData, loaded)
-        except (json.JSONDecodeError, OSError) as e:
+                if not isinstance(loaded, dict):
+                    raise json.JSONDecodeError("config root must be an object", "", 0)
+                # Merge over defaults so missing keys (old configs) never KeyError.
+                merged: PluginConfigData = cast(PluginConfigData, {**self.data, **loaded})
+                self.data = merged
+        except (json.JSONDecodeError, OSError, UnicodeDecodeError) as e:
             print(f"Warning: config.json corrupt ({e}), recreating defaults.", file=sys.stderr)
             self._save_config()
 
     def _save_config(self) -> None:
-        # Guard: never create file with backslashes on POSIX — ensure parent exists and path is sane
+        """Saves config through a tmp file + replace, so a crash never leaves half JSON."""
+        # Refuse backslash-named files on POSIX (a pasted Windows path gone wrong).
         if "\\" in str(self.config_path) and not self.config_path.is_absolute():
-            # Defensive: strip stray backslashes that would create weird file at project root
             print(f"Warning: refusing to write config to weird path: {self.config_path!r}", file=sys.stderr)
             return
         try:
             self.config_path.parent.mkdir(parents=True, exist_ok=True)
-            tmp_path = self.config_path.with_suffix(".tmp")
+            # Tmp file per process, so menu + SCons never share one.
+            import os as _os_save
+
+            tmp_path = self.config_path.with_name(self.config_path.name + f".{_os_save.getpid()}.tmp")
             with open(tmp_path, "w", encoding="utf-8") as f:
                 json.dump(self.data, f, indent=2)
                 f.write("\n")
             tmp_path.replace(self.config_path)
         except OSError as e:
             print(f"Error: could not save config.json: {e}", file=sys.stderr)
+        finally:
+            try:
+                leftover = self.config_path.with_name(self.config_path.name + f".{_os_save.getpid()}.tmp")
+                if leftover.exists():
+                    leftover.unlink()
+            except (OSError, NameError):
+                pass
 
     def reload(self) -> None:
         """Reload configuration from disk into memory."""
         if self.config_path.exists():
             try:
                 self._read_config()
-            except (json.JSONDecodeError, OSError):
+            except (json.JSONDecodeError, OSError, UnicodeDecodeError):
                 pass
 
     def getGodotVersion(self) -> str:
+        """Target Godot version, e.g. '4.3'."""
         self.reload()
-        return str(self.data.get("godotVersion", "4.7"))
+        val: object = self.data.get("godotVersion", "4.7")
+        return str(val).strip() if isinstance(val, str) and val.strip() else "4.7"
 
     def setGodotVersion(self, new_version: str) -> None:
-        self.data["godotVersion"] = new_version
+        """Saves the target version. Raises ValueError on 'abc'."""
+        import re as _re
+
+        cleaned = str(new_version).strip()
+        if not _re.fullmatch(r"\d+\.\d+(\.\d+)?", cleaned):
+            raise ValueError(f"godotVersion must look like '4.7', got {new_version!r}")
+        self.data["godotVersion"] = cleaned
         self._save_config()
 
     def getPluginName(self) -> str:
+        """Plugin folder name, e.g. 'my_plugin'."""
         self.reload()
-        return str(self.data.get("pluginName", "plugin_name"))
+        val: object = self.data.get("pluginName", "plugin_name")
+        return str(val) if isinstance(val, str) and val else "plugin_name"
 
     def setPluginName(self, new_name: str) -> None:
-        self.data["pluginName"] = new_name
+        """Saves the plugin name. Must be lowercase letters, digits, underscore."""
+        import re as _re
+
+        if not isinstance(new_name, str):
+            raise ValueError(f"pluginName must be a string, got {type(new_name).__name__}")
+        cleaned = new_name.strip().lower()
+        if not _re.fullmatch(r"[a-z0-9_]+", cleaned) or (cleaned and cleaned[0].isdigit()):
+            raise ValueError(f"pluginName must be lowercase alnum+underscore, got {new_name!r}")
+        self.data["pluginName"] = cleaned
         self._save_config()
 
     def getGodotProjectFolder(self) -> str:
+        """Raw project folder string from config (empty means test_project)."""
         self.reload()
-        return str(self.data.get("godotProjectFolder", "test_project"))
+        val: object = self.data.get("godotProjectFolder", "")
+        return str(val) if isinstance(val, str) else ""
 
     def setGodotProjectFolder(self, new_folder: str) -> None:
-        self.data["godotProjectFolder"] = new_folder
+        """Saves the project folder string as-is (paths.py resolves it)."""
+        self.data["godotProjectFolder"] = str(new_folder)
         self._save_config()
 
     def getLtoMode(self) -> str:
+        """LTO mode: none, auto, thin or full."""
         self.reload()
-        return str(self.data.get("ltoMode", "none"))
+        val: object = self.data.get("ltoMode", "none")
+        mode = str(val).strip().lower() if isinstance(val, str) else "none"
+        return mode if mode in ("none", "auto", "thin", "full") else "none"
 
     def setLtoMode(self, new_lto: str) -> None:
-        self.data["ltoMode"] = new_lto
+        """Saves the LTO mode. Raises ValueError on unknown values."""
+        cleaned = str(new_lto).strip().lower()
+        if cleaned not in ("none", "auto", "thin", "full"):
+            raise ValueError(f"ltoMode must be one of none/auto/thin/full, got {new_lto!r}")
+        self.data["ltoMode"] = cleaned
         self._save_config()
 
     def getSelectedBuildProfile(self) -> str:
+        """Active build profile filename, or 'none' for all classes."""
         self.reload()
-        return str(self.data.get("selectedBuildProfile", ""))
+        val: object = self.data.get("selectedBuildProfile", "")
+        return str(val) if isinstance(val, str) else ""
 
     def setSelectedBuildProfile(self, new_profile: str) -> None:
-        self.data["selectedBuildProfile"] = new_profile
+        """Saves the profile filename. Plain names only, no slashes."""
+        cleaned = str(new_profile).strip()
+        if cleaned != "none":
+            # Guard traversal: only plain filenames allowed.
+            if "/" in cleaned or "\\" in cleaned or ".." in cleaned:
+                raise ValueError(f"Invalid build profile name: {new_profile!r}")
+        self.data["selectedBuildProfile"] = cleaned
         self._save_config()
 
     def getExtensionApiPath(self) -> str:
+        """Relative API file, e.g. 'godot-cpp/gdextension/extension_api.json'."""
         self.reload()
-        return str(self.data.get("extensionApiPath", ""))
+        val: object = self.data.get("extensionApiPath", "")
+        return str(val) if isinstance(val, str) else ""
 
     def setExtensionApiPath(self, new_api_path: str) -> None:
+        """Saves the API path string (paths.py validates it on read)."""
         self.data["extensionApiPath"] = str(new_api_path)
         self._save_config()
 
     def getReloadable(self) -> bool:
+        """True when Godot hot-reloads the binary without an editor restart."""
         self.reload()
-        return bool(self.data.get("reloadable", True))
+        val: object = self.data.get("reloadable", True)
+        # Explicit parse: string "false" must NOT be truthy (bool("false") is True).
+        if isinstance(val, bool):
+            return val
+        if isinstance(val, str):
+            return val.strip().lower() in ("1", "true", "yes", "on")
+        if isinstance(val, (int, float)):
+            return val != 0
+        return bool(val)
 
     def setReloadable(self, is_reloadable: bool) -> None:
-        self.data["reloadable"] = is_reloadable
+        """Saves hot reload on/off."""
+        self.data["reloadable"] = bool(is_reloadable)
         self._save_config()
 
     def getEditorTargetMode(self) -> str:
+        """Editor binary flavor: 'debug' or 'release'."""
         self.reload()
-        return str(self.data.get("editorTargetMode", "debug"))
+        val: object = self.data.get("editorTargetMode", "debug")
+        mode = str(val).strip().lower() if isinstance(val, str) else "debug"
+        return mode if mode in ("debug", "release") else "debug"
 
     def setEditorTargetMode(self, mode: str) -> None:
-        self.data["editorTargetMode"] = mode
+        """Saves 'debug' or 'release'. Raises ValueError otherwise."""
+        cleaned = str(mode).strip().lower()
+        if cleaned not in ("debug", "release"):
+            raise ValueError(f"editorTargetMode must be 'debug' or 'release', got {mode!r}")
+        self.data["editorTargetMode"] = cleaned
         self._save_config()
 
     def getGodotActivePath(self) -> str:
@@ -180,44 +252,97 @@ class _PluginConfig:
     def getSavedGodotPaths(self) -> list[SavedPathEntry]:
         """Returns the saved Godot path dictionaries: [{'path': '...', 'version': '...'}, ...]"""
         self.reload()
-        raw: object = self.data.get("savedGodotPaths", [])
-        if isinstance(raw, list):
-            result: list[SavedPathEntry] = []
-            for entry in raw:
-                if isinstance(entry, dict):
-                    # Cast to dict[str, object] so get is typed as str -> object
-                    typed_entry = cast(dict[str, object], entry)
-                    path_val = typed_entry.get("path")
-                    ver_val = typed_entry.get("version")
-                    if isinstance(path_val, str) and isinstance(ver_val, str):
-                        result.append({"path": path_val, "version": ver_val})
-                    elif isinstance(path_val, str):
-                        ver_str = str(ver_val) if ver_val is not None else "Unknown"
-                        result.append({"path": path_val, "version": ver_str})
+        return self._coerce_saved_paths(self.data.get("savedGodotPaths", []))
+
+    @staticmethod
+    def _coerce_saved_paths(raw: object) -> list[SavedPathEntry]:
+        """Coerce raw JSON into typed saved-path entries, dropping malformed ones."""
+        result: list[SavedPathEntry] = []
+        if not isinstance(raw, list):
             return result
-        return []
+        for entry in raw:
+            if not isinstance(entry, dict):
+                continue
+            # Cast to dict[str, object] so get is typed as str -> object
+            typed_entry = cast(dict[str, object], entry)
+            path_val = typed_entry.get("path")
+            ver_val = typed_entry.get("version")
+            if isinstance(path_val, str) and isinstance(ver_val, str):
+                result.append({"path": path_val, "version": ver_val})
+            elif isinstance(path_val, str):
+                ver_str = str(ver_val) if ver_val is not None else "Unknown"
+                result.append({"path": path_val, "version": ver_str})
+        return result
+
+    @staticmethod
+    def _normalize_saved_path(raw_path: object) -> str:
+        """Normalize a saved Godot path for dedup/compare.
+
+        Strips surrounding quotes/whitespace, expands ~/ and %VAR%/$VAR,
+        drops trailing slashes. Returns "" for empty input.
+        Case is preserved here (compare uses normcase); keep verbatim otherwise
+        so stored strings stay human-readable.
+        """
+        import os as _os5
+
+        if not isinstance(raw_path, str):
+            return ""
+        cleaned = raw_path.strip().strip('"').strip("'").strip()
+        try:
+            cleaned = _os5.path.expandvars(_os5.path.expanduser(cleaned)).strip()
+        except (OSError, ValueError):
+            pass
+        # Drop trailing slashes and "/." dots, but keep roots (/, C:/, C:\, \\).
+        while True:
+            if len(cleaned) > 1 and (cleaned.endswith("/.") or cleaned.endswith("\\.")):
+                cleaned = cleaned[:-2]
+                continue
+            if len(cleaned) > 1 and cleaned[-1] in ("/", "\\") and not cleaned.endswith(":/") and cleaned != "\\\\":
+                cleaned = cleaned[:-1]
+                continue
+            break
+        if not cleaned:
+            return ""
+        import re as _re_root
+
+        if _re_root.fullmatch(r"[a-zA-Z]:", cleaned):
+            return cleaned + "/"
+        return cleaned
+
+    @staticmethod
+    def _paths_equal(a: str, b: str) -> bool:
+        """Compare saved paths tolerant of case (Windows) and separators."""
+        import os as _os6
+        import re as _re6
+
+        norm_a, norm_b = _os6.path.normcase(a), _os6.path.normcase(b)
+        if norm_a == norm_b:
+            return True
+        # Windows-absolute paths compared on a POSIX host: normcase is identity
+        # there, but C:\\Godot and c:\\godot are the same file on Windows.
+        def _is_win(p: str) -> bool:
+            return bool(_re6.match(r"^[a-zA-Z]:[\\/]", p)) or p.startswith("\\\\")
+
+        if _is_win(a) and _is_win(b):
+            def _norm(p: str) -> str:
+                return p.replace("\\", "/").casefold()
+
+            return _norm(a) == _norm(b)
+        return False
 
     def addSavedGodotPath(self, new_path: str, version: str = "Unknown") -> None:
         """Adds or updates a path entry inside savedGodotPaths."""
         self.reload()
-        raw_paths: object = self.data.get("savedGodotPaths", [])
-        typed_paths: list[SavedPathEntry] = []
-        if isinstance(raw_paths, list):
-            for item in raw_paths:
-                if isinstance(item, dict):
-                    item_dict = cast(dict[str, object], item)
-                    path_obj = item_dict.get("path")
-                    ver_obj = item_dict.get("version")
-                    if isinstance(path_obj, str) and isinstance(ver_obj, str):
-                        typed_paths.append({"path": path_obj, "version": ver_obj})
+        typed_paths = self._coerce_saved_paths(self.data.get("savedGodotPaths", []))
 
-        cleaned_path = str(new_path).strip()
+        cleaned_path = self._normalize_saved_path(new_path)
 
         if not cleaned_path:
             return
 
         for entry in typed_paths:
-            if entry["path"] == cleaned_path:
+            if self._paths_equal(entry["path"], cleaned_path):
+                entry["path"] = cleaned_path
                 entry["version"] = version
                 self.data["savedGodotPaths"] = typed_paths
                 self._save_config()
@@ -233,36 +358,39 @@ class _PluginConfig:
         If the path being removed is currently active, clears godotActivePath to "".
         """
         self.reload()
-        cleaned_remove = str(path_to_remove).strip()
-        raw_paths: object = self.data.get("savedGodotPaths", [])
+        cleaned_remove = self._normalize_saved_path(path_to_remove)
 
-        if isinstance(raw_paths, list):
-            new_paths: list[SavedPathEntry] = []
-            for item in raw_paths:
-                if isinstance(item, dict):
-                    item_dict = cast(dict[str, object], item)
-                    p_path = item_dict.get("path")
-                    p_ver = item_dict.get("version")
-                    if isinstance(p_path, str) and p_path != cleaned_remove and isinstance(p_ver, str):
-                        new_paths.append({"path": p_path, "version": p_ver})
-                    elif isinstance(p_path, str) and p_path != cleaned_remove:
-                        # Keep entry even if version is missing, normalize it
-                        ver_str = str(p_ver) if isinstance(p_ver, str) else "Unknown"
-                        new_paths.append({"path": p_path, "version": ver_str})
-            self.data["savedGodotPaths"] = new_paths
+        new_paths: list[SavedPathEntry] = []
+        for item in self._coerce_saved_paths(self.data.get("savedGodotPaths", [])):
+            if self._paths_equal(item["path"], cleaned_remove):
+                continue
+            new_paths.append(item)
+        self.data["savedGodotPaths"] = new_paths
 
-        if self.data.get("godotActivePath") == cleaned_remove:
+        active = self.data.get("godotActivePath")
+        if isinstance(active, str) and self._paths_equal(active, cleaned_remove):
             self.data["godotActivePath"] = ""
 
         self._save_config()
 
     def getDebugSymbols(self) -> str:
+        """'yes' keeps debugger info in the binary, 'no' strips it."""
         self.reload()
         val: object = self.data.get("debugSymbols", "no")
-        return str(val) if isinstance(val, str) else "no"
+        mode = str(val).strip().lower() if isinstance(val, str) else "no"
+        return mode if mode in ("yes", "no") else "no"
 
     def setDebugSymbols(self, mode: str) -> None:
-        self.data["debugSymbols"] = mode.strip().lower()
+        """Saves yes/no. Accepts y/n/true/false/1/0 as well."""
+        cleaned = str(mode).strip().lower() if isinstance(mode, str) else "no"
+        # Accept y/n/true/false/1/0 aliases, store canonical yes/no.
+        if cleaned in ("y", "yes", "true", "1", "on"):
+            cleaned = "yes"
+        elif cleaned in ("n", "no", "false", "0", "off"):
+            cleaned = "no"
+        else:
+            raise ValueError(f"debugSymbols must be 'yes' or 'no', got {mode!r}")
+        self.data["debugSymbols"] = cleaned
         self._save_config()
 
 

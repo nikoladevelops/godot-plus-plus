@@ -1,3 +1,4 @@
+"""Copies icons/ into the project + updates [icons]. Run: python tools/update_icons.py. Returns 0 ok, 1 error."""
 from __future__ import annotations
 
 import sys
@@ -12,9 +13,11 @@ if str(Path(__file__).resolve().parent) not in sys.path:
 import shutil
 
 from tools.config_manager import config
+from tools.file_utils import robust_rmtree, safe_input
 from tools.gdextension_file_helper import update_icons_in_gdextension
 from tools.paths import (
     ICONS_SOURCE_DIR,
+    _sanitize_plugin_name,
     get_gdextension_file_path,
     get_godot_project_dir,
     get_plugin_dir,
@@ -46,12 +49,16 @@ def print_instructions_and_prompt(project_folder: str, plugin_name: str) -> bool
     print("-" * 50)
 
     while True:
-        user_input = input("Are you sure you want to update node icons now? (y/q): ").strip().lower()
+        _raw = safe_input("Are you sure you want to update node icons now? (y/q): ")
+        if _raw is None:
+            print("\nOperation cancelled (no input).")
+            return False
+        user_input = _raw.strip().lower()
         if user_input == "y":
             return True
         elif user_input == "q":
             print("\nOperation cancelled.")
-            sys.exit(0)
+            return False
         else:
             print("Invalid input. Please enter 'y' to proceed or 'q' to quit.")
 
@@ -60,34 +67,59 @@ def clean_destination_directory(project_icons_dest: Path, godot_imported_dir: Pa
     """
     Completely wipes the destination icons directory (including old .import files)
     and removes matching imported cache files in .godot/imported/.
+    Cross-OS: robust rmtree (read-only/locks), case-insensitive cache match.
     """
     if project_icons_dest.exists():
         print("Cleaning old icons and stale .import files...")
-        shutil.rmtree(project_icons_dest)
+        try:
+            robust_rmtree(project_icons_dest)
+        except OSError as e:
+            print(f"Warning: could not fully clean {project_icons_dest}: {e}", file=sys.stderr)
 
     # Re-create fresh destination directory
-    project_icons_dest.mkdir(parents=True, exist_ok=True)
+    try:
+        project_icons_dest.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        raise OSError(f"Could not create icons dir {project_icons_dest}: {e}") from e
 
     # Clean .godot/imported cache for icon files to prevent stale import loops
-    if godot_imported_dir.exists():
-        for imported_file in godot_imported_dir.glob("*.md5"):
-            if "icons" in imported_file.name or "svg" in imported_file.name:
-                try:
-                    imported_file.unlink(missing_ok=True)
-                    stex_file = imported_file.with_suffix(".stex")
-                    ctex_file = imported_file.with_suffix(".ctex")
-                    stex_file.unlink(missing_ok=True)
-                    ctex_file.unlink(missing_ok=True)
-                except OSError:
-                    pass
+    try:
+        if godot_imported_dir.exists():
+            for imported_file in godot_imported_dir.glob("*.md5"):
+                lname = imported_file.name.lower()
+                if "icons" in lname or "svg" in lname:
+                    try:
+                        imported_file.unlink(missing_ok=True)
+                        imported_file.with_suffix(".stex").unlink(missing_ok=True)
+                        imported_file.with_suffix(".ctex").unlink(missing_ok=True)
+                        # Also drop .import sidecars (case-insensitive).
+                        imported_file.with_suffix(".import").unlink(missing_ok=True)
+                    except OSError:
+                        pass
+            # Uppercase variants on Linux (case-sensitive FS): *.MD5
+            for imported_file in godot_imported_dir.glob("*.MD5"):
+                lname = imported_file.name.lower()
+                if "icons" in lname or "svg" in lname:
+                    try:
+                        imported_file.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+    except OSError as e:
+        print(f"Warning: could not clean import cache: {e}", file=sys.stderr)
 
 
-def update_gdextension_icons() -> None:
-    plugin_name = config.getPluginName()
+def update_gdextension_icons() -> int:
+    """Copy icons + update [icons] manifest. Returns exit code (0=ok, 1=error).
+
+    Return-code contract (used by setup.py wizard via run_tool_script and by
+    __main__ via sys.exit): 0 success / nothing-to-do, 1 failure. Never raises
+    on expected failures; unexpected OSError/ValueError propagate to __main__.
+    """
+    plugin_name = _sanitize_plugin_name(config.getPluginName())
     project_folder = config.getGodotProjectFolder()
 
     if not print_instructions_and_prompt(project_folder, plugin_name):
-        return
+        return 0
 
     # Derive paths using central helpers from paths.py
     project_path = get_godot_project_dir()
@@ -100,22 +132,35 @@ def update_gdextension_icons() -> None:
         ICONS_SOURCE_DIR.mkdir(parents=True, exist_ok=True)
         print(f"\nCreated source directory: {ICONS_SOURCE_DIR}")
         print("Place your 16x16 .svg node icons there and run this script again.")
-        _ = input("\nPress Enter to continue...")
-        return
+        _ = safe_input("\nPress Enter to continue...")
+        return 0
 
-    svg_files = list(ICONS_SOURCE_DIR.glob("*.svg"))
+    # Case-insensitive SVG discovery (Linux is case-sensitive, Windows is not).
+    svg_files = list(ICONS_SOURCE_DIR.glob("*.svg")) + list(ICONS_SOURCE_DIR.glob("*.SVG"))
+    # De-dup case variants pointing at same file (Windows).
+    seen: set[str] = set()
+    uniq: list[Path] = []
+    for p in svg_files:
+        try:
+            key = str(p.resolve()).lower()
+        except OSError:
+            key = p.name.lower()
+        if key not in seen:
+            seen.add(key)
+            uniq.append(p)
+    svg_files = uniq
     if not svg_files:
-        print(f"\nNo .svg icons found in: {ICONS_SOURCE_DIR}")
-        print("Please place your node SVG files inside the folder and try again.")
-        _ = input("\nPress Enter to continue...")
-        return
+        print(f"\nNo .svg icons found in: {ICONS_SOURCE_DIR}", file=sys.stderr)
+        print("Please place your node SVG files inside the folder and try again.", file=sys.stderr)
+        _ = safe_input("\nPress Enter to continue...")
+        return 1
 
     if not gdextension_file.exists():
-        print("\nError: Could not locate GDExtension file at:")
-        print(f"  {gdextension_file}")
-        print("Check your 'pluginName' and 'godotProjectFolder' settings in config.json.")
-        _ = input("\nPress Enter to continue...")
-        return
+        print("\nError: Could not locate GDExtension file at:", file=sys.stderr)
+        print(f"  {gdextension_file}", file=sys.stderr)
+        print("Check your 'pluginName' and 'godotProjectFolder' settings in config.json.", file=sys.stderr)
+        _ = safe_input("\nPress Enter to continue...")
+        return 1
 
     # Wipe destination icons folder & import cache
     clean_destination_directory(project_icons_dest, godot_imported_dir)
@@ -127,22 +172,37 @@ def update_gdextension_icons() -> None:
         node_name = svg_file.stem  # e.g., 'ItemData'
 
         dest_file = project_icons_dest / svg_file.name
-        shutil.copy2(svg_file, dest_file)
+        try:
+            shutil.copy2(svg_file, dest_file)
+        except OSError as e:
+            print(f"Warning: could not copy {svg_file.name}: {e}", file=sys.stderr)
+            continue
 
         res_path = f"./icons/{svg_file.name}"
         icon_mappings[node_name] = res_path
         print(f"Copied & Mapped: {node_name} -> {res_path}")
 
+    if svg_files and not icon_mappings:
+        # Everything failed: writing an empty [icons] section would desync
+        # the manifest from the (wiped) destination. Fail loudly instead.
+        print("\nError: no icons could be copied; manifest left unchanged.", file=sys.stderr)
+        _ = safe_input("\nPress Enter to continue...")
+        return 1
+
     # Pass default path (handles resolving get_gdextension_file_path() automatically)
     update_icons_in_gdextension(icon_mappings)
     print(f"\nSuccessfully updated {len(icon_mappings)} icon(s) in '{gdextension_file.name}'!")
+    return 0
 
 
 if __name__ == "__main__":
     try:
-        update_gdextension_icons()
+        raise SystemExit(update_gdextension_icons())
     except KeyboardInterrupt:
         print("\nOperation cancelled by user.")
         sys.exit(0)
+    except (OSError, RuntimeError, ValueError) as e:
+        print(f"\nError: {e}", file=sys.stderr)
+        sys.exit(1)
 
-    _ = input("\nPress Enter to continue...")
+    _ = safe_input("\nPress Enter to continue...")

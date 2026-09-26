@@ -1,3 +1,4 @@
+"""Compiles the debug (editor) build. Run: python tools/compile_debug_build.py"""
 from __future__ import annotations
 
 import sys
@@ -12,5 +13,13 @@ if str(Path(__file__).resolve().parent) not in sys.path:
 from tools.scons_helpers import clear_screen, run_scons_build
 
 if __name__ == "__main__":
-    clear_screen()
-    run_scons_build(target="template_debug")
+    import os as _os
+
+    try:
+        clear_screen()
+        timeout = 3600 if _os.environ.get("CI") else None
+        rc = run_scons_build(target="template_debug", timeout=timeout)
+        raise SystemExit(rc)
+    except KeyboardInterrupt:
+        print("\nBuild cancelled by user.")
+        sys.exit(130)

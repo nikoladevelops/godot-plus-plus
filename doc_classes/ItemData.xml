@@ -59,9 +59,9 @@
 		</method>
 	</methods>
 	<members>
-		<member name="description" type="String" setter="set_description" getter="get_description" default="&quot;This is a default item description.&quot;">
+		<member name="item_name" type="String" setter="set_item_name" getter="get_item_name" default="&quot;Default Item&quot;">
 		</member>
-		<member name="name" type="String" setter="set_name" getter="get_name" default="&quot;Default Item&quot;">
+		<member name="description" type="String" setter="set_description" getter="get_description" default="&quot;This is a default item description.&quot;">
 		</member>
 		<member name="price" type="int" setter="set_price" getter="get_price" default="0">
 		</member>

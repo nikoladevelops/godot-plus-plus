@@ -1,13 +1,22 @@
 # GDExtension Setup and Template Manager by @realNikich
+"""Main menu (setup.py): pick a category, run a tool. Run: python setup.py"""
 from __future__ import annotations
 
 import sys
-from typing import Final
+from typing import Final, TypedDict
 
 from tools.config_manager import config
 from tools.scons_helpers import clear_screen, pause, run_tool_script
 
-SUBMENUS: Final[dict[str, dict[str, object]]] = {
+
+class Submenu(TypedDict):
+    """One setup.py menu category: title plus (label, script) items."""
+
+    title: str
+    items: list[tuple[str, str]]
+
+
+SUBMENUS: Final[dict[str, Submenu]] = {
     "1": {
         "title": "Godot Engine & Version Settings",
         "items": [
@@ -50,13 +59,16 @@ SUBMENUS: Final[dict[str, dict[str, object]]] = {
 
 def get_active_path_version() -> str:
     """Helper to find the version tag of the currently active Godot path."""
+    import os as _os
+
     active_path = config.getGodotActivePath()
     if not active_path:
         return "None Set"
 
     saved_entries = config.getSavedGodotPaths()
+    norm_active = _os.path.normcase(active_path)
     for entry in saved_entries:
-        if entry.get("path") == active_path:
+        if _os.path.normcase(entry.get("path", "")) == norm_active:
             return entry.get("version", "Unknown")
 
     return "Unknown"
@@ -113,7 +125,11 @@ def run_quick_setup_wizard() -> None:
     except (EOFError, KeyboardInterrupt):
         print("\nWizard cancelled.")
         return
-    if proceed == 'q':
+    if proceed in ('q', 'n', 'no'):
+        print("Wizard cancelled.")
+        return
+    if proceed not in ('', 'y', 'yes'):
+        print("Wizard cancelled (enter 'y' or press Enter to start).")
         return
 
     steps = [
@@ -125,10 +141,15 @@ def run_quick_setup_wizard() -> None:
         ("Compiling Initial Debug Build...", "compile_debug_build.py"),
     ]
 
-    for desc, script in steps:
+    for idx, (desc, script) in enumerate(steps, start=1):
         clear_screen()
-        print(f"[Quick Setup Wizard] -> {desc}\n" + "-" * 50)
-        run_tool_script(script)
+        print(f"[Quick Setup Wizard {idx}/{len(steps)}] -> {desc}\n" + "-" * 50)
+        rc = run_tool_script(script)
+        if rc != 0:
+            print(f"\nWizard stopped at step {idx}/{len(steps)} ({script}, exit {rc}).")
+            print("Fix the error above or re-run the wizard later.")
+            pause("Press Enter to return to the main menu...")
+            return
 
     clear_screen()
     print("=" * 65)
@@ -150,7 +171,7 @@ def display_main_menu() -> None:
 
 def display_submenu(category_key: str) -> None:
     """Display options inside a specific submenu category."""
-    submenu: dict[str, object] = SUBMENUS[category_key]  # type: ignore[assignment]
+    submenu = SUBMENUS[category_key]
 
     while True:
         clear_screen()
@@ -159,7 +180,7 @@ def display_submenu(category_key: str) -> None:
         print(f"Submenu: {submenu['title']}")
         print("-" * 50)
 
-        items: list[tuple[str, str]] = submenu["items"]  # type: ignore[assignment]
+        items = submenu["items"]
         for idx, (title, _) in enumerate(items, start=1):
             print(f"  {idx}. {title}")
 

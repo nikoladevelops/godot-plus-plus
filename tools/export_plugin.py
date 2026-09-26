@@ -1,3 +1,4 @@
+"""Zips bin/ + manifest + icons into releases/. Run: python tools/export_plugin.py"""
 from __future__ import annotations
 
 import sys
@@ -12,12 +13,16 @@ if str(Path(__file__).resolve().parent) not in sys.path:
 import shutil
 
 from tools.config_manager import config
-from tools.paths import ICONS_SOURCE_DIR, PROJECT_ROOT, get_gdextension_file_path
+from tools.file_utils import robust_copytree, robust_rmtree
+from tools.paths import ICONS_SOURCE_DIR, PROJECT_ROOT, _sanitize_plugin_name, get_gdextension_file_path
 from tools.scons_helpers import clear_screen
 
 
 def package_plugin_release() -> None:
-    plugin_name = config.getPluginName().lower()
+    """Copies bin/ + manifest + icons into releases/<name>.zip."""
+    # Sanitized: matches get_plugin_dir()/get_gdextension_file_path() so a
+    # hand-edited config ("My Plugin!") can't desync the zip from the project.
+    plugin_name = _sanitize_plugin_name(config.getPluginName())
     releases_dir = PROJECT_ROOT / "releases"
 
     # Staging structure paths
@@ -30,61 +35,113 @@ def package_plugin_release() -> None:
     if releases_dir.exists():
         print("Cleaning previous releases directory contents...")
         try:
-            shutil.rmtree(releases_dir)
+            if releases_dir.is_symlink():
+                releases_dir.unlink()
+            else:
+                robust_rmtree(releases_dir)
         except OSError as e:
             print(f"Error: Could not clear previous releases folder: {e}. Check the folder is not open in Explorer or locked by another program.", file=sys.stderr)  # noqa: E501
             sys.exit(1)
 
-    releases_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        releases_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        print(f"Error: Could not create releases dir {releases_dir}: {e}", file=sys.stderr)
+        sys.exit(1)
 
     # Create the exact plugin addon folder layout required by Godot Asset Store
     # Structure: releases/addons/<plugin_name>/
-    plugin_target_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        plugin_target_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        print(f"Error: Could not create staging dir: {e}", file=sys.stderr)
+        sys.exit(1)
 
     # Copy root bin/ folder into plugin directory
     root_bin_dir = PROJECT_ROOT / "bin"
+    try:
+        has_bins = root_bin_dir.is_dir() and any(root_bin_dir.iterdir())
+    except OSError:
+        has_bins = False
     if root_bin_dir.exists() and root_bin_dir.is_dir():
         print("Copying compiled bin/ directory...")
-        shutil.copytree(root_bin_dir, plugin_target_dir / "bin")
+        try:
+            robust_copytree(root_bin_dir, plugin_target_dir / "bin")
+        except OSError as e:
+            print(f"Error: Could not copy bin/: {e}", file=sys.stderr)
+            sys.exit(1)
+        if not has_bins:
+            print("Error: bin/ exists but is empty. Compile the plugin before packaging.", file=sys.stderr)
+            sys.exit(1)
     else:
-        print("Warning: Root bin/ directory not found! Make sure you compile the plugin before packaging.", file=sys.stderr)  # noqa: E501
+        print("Error: Root bin/ directory not found! Compile the plugin before packaging.", file=sys.stderr)
+        sys.exit(1)
 
     # Copy icons/ folder into plugin directory (if it exists)
     if ICONS_SOURCE_DIR.exists() and ICONS_SOURCE_DIR.is_dir():
         print("Copying icons/ directory...")
-        shutil.copytree(ICONS_SOURCE_DIR, plugin_target_dir / "icons")
+        try:
+            robust_copytree(ICONS_SOURCE_DIR, plugin_target_dir / "icons")
+        except OSError as e:
+            print(f"Warning: Could not copy icons/: {e}", file=sys.stderr)
 
     # Copy the master .gdextension file from the project root into the plugin directory
     root_gdextension_path = get_gdextension_file_path()
     if root_gdextension_path.exists():
         print(f"Copying manifest file: {root_gdextension_path.name}")
-        shutil.copy(root_gdextension_path, plugin_target_dir / root_gdextension_path.name)
+        try:
+            shutil.copy2(root_gdextension_path, plugin_target_dir / root_gdextension_path.name)
+        except OSError as e:
+            print(f"Error: Could not copy manifest: {e}", file=sys.stderr)
+            sys.exit(1)
     else:
         print(f"Error: Master .gdextension file not found at {root_gdextension_path}", file=sys.stderr)
         sys.exit(1)
 
-    # Safely copy any README variant (README, README.md, README.txt, etc.) if it exists
-    readme_copied = False
-    for file_path in PROJECT_ROOT.iterdir():
-        if file_path.is_file() and file_path.name.lower().startswith("readme"):
-            dest_path = plugin_target_dir / file_path.name
-            print(f"Copying documentation: {file_path.name}")
-            shutil.copy(file_path, dest_path)
-            readme_copied = True
-            break
-    if not readme_copied:
+    # Safely copy README/LICENSE variants: deterministic (sorted) + exact-name match
+    # (avoids readme_backup.txt, non-deterministic iterdir order across OS).
+    def _copy_first_match(prefixes: tuple[str, ...], label: str) -> bool:
+        """Copies the first README/LICENSE match found."""
+        try:
+            candidates = sorted(
+                (p for p in PROJECT_ROOT.iterdir() if p.is_file() and p.name.lower() in prefixes),
+                key=lambda p: p.name.lower(),
+            )
+        except OSError as e:
+            print(f"Warning: could not list project root for {label}: {e}", file=sys.stderr)
+            return False
+        # Fallback: startswith match excluding backup/tmp files.
+        if not candidates:
+            try:
+                fallbacks = sorted(
+                    (
+                        p
+                        for p in PROJECT_ROOT.iterdir()
+                        if p.is_file()
+                        and p.name.lower().startswith(label.lower())
+                        and "backup" not in p.name.lower()
+                        and "tmp" not in p.name.lower()
+                    ),
+                    key=lambda p: p.name.lower(),
+                )
+            except OSError:
+                fallbacks = []
+            candidates = fallbacks[:1]
+        if not candidates:
+            return False
+        src = candidates[0]
+        try:
+            shutil.copy2(src, plugin_target_dir / src.name)
+            print(f"Copying {label.lower()}: {src.name}")
+        except OSError as e:
+            print(f"Warning: Could not copy {src.name}: {e}", file=sys.stderr)
+            return False
+        return True
+
+    if not _copy_first_match(("readme", "readme.md", "readme.txt", "readme.rst"), "README"):
         print("Note: No README file found in project root (skipping).")
 
-    # Safely copy any LICENSE variant (LICENSE, LICENSE.md, LICENSE.txt, etc.) if it exists
-    license_copied = False
-    for file_path in PROJECT_ROOT.iterdir():
-        if file_path.is_file() and file_path.name.lower().startswith("license"):
-            dest_path = plugin_target_dir / file_path.name
-            print(f"Copying license: {file_path.name}")
-            shutil.copy(file_path, dest_path)
-            license_copied = True
-            break
-    if not license_copied:
+    if not _copy_first_match(("license", "license.md", "license.txt", "licence", "licence.md"), "LICENSE"):
         print("Note: No LICENSE file found in project root (skipping).")
 
     # Create the archive zip file named after the plugin inside releases/ root
@@ -102,7 +159,10 @@ def package_plugin_release() -> None:
     # Clean up staging folders (addons/ layout) leaving only the final .zip archive
     print("Cleaning up temporary staging directories...")
     if staging_addons_dir.exists():
-        shutil.rmtree(staging_addons_dir)
+        try:
+            robust_rmtree(staging_addons_dir)
+        except OSError as e:
+            print(f"Warning: Could not clean staging dir (locked?): {e}", file=sys.stderr)
 
     print("\n" + "=" * 50)
     print("[SUCCESS] Release package created successfully!")
@@ -111,6 +171,8 @@ def package_plugin_release() -> None:
 
 
 if __name__ == "__main__":
+    from tools.file_utils import safe_input as _safe
+
     clear_screen()
     print("GDExtension Export Local Plugin Zip Tool by @realNikich\n")
     print("This utility bundles your local build binaries, icons, README, LICENSE, and .gdextension")
@@ -122,10 +184,18 @@ if __name__ == "__main__":
     print("(macOS and iOS targets will still require an Apple host or CI/CD workflow).\n")
     print("With the right setup, local packaging becomes a powerful workflow shortcut.")
     print("-" * 50 + "\n")
-    choice = input("Press Enter to package release, or type 'q' to quit: ").strip().lower()
+    _raw = _safe("Press Enter to package release, or type 'q' to quit: ")
+    if _raw is None:
+        print("\nCancelled (no input).")
+        sys.exit(0)
+    choice = _raw.strip().lower()
     if choice == 'q':
         print("Quitting...")
         sys.exit(0)
 
-    package_plugin_release()
-    _ = input("\nPress Enter to continue...")
+    try:
+        package_plugin_release()
+    except (OSError, RuntimeError, ValueError) as e:
+        print(f"\nError packaging release: {e}", file=sys.stderr)
+        sys.exit(1)
+    _ = _safe("\nPress Enter to continue...")
