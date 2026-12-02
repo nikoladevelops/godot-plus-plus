@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <class name="ItemData" inherits="Resource" api_type="extension" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://raw.githubusercontent.com/godotengine/godot/master/doc/class.xsd">
 	<brief_description>
+		The template's example class: a Resource with validated properties and safe object arguments.
 	</brief_description>
 	<description>
+		Shows the patterns a GDExtension class should follow: properties with getters and setters, a setter that refuses bad input once and keeps the old value, an inspector hint that matches the setter, and object arguments read by instance id so a freed node is never dereferenced. Its contract is pinned by [code]test_project/tests/test_item_data.gd[/code].
 	</description>
 	<tutorials>
 	</tutorials>
@@ -12,58 +14,69 @@
 			<param index="0" name="min" type="int" />
 			<param index="1" name="max" type="int" />
 			<description>
+				Returns 10000 random integers between [param min] and [param max] (inclusive). An inverted range is swapped with one warning.
 			</description>
 		</method>
 		<method name="modify_all_node_names">
-			<return type="void" />
+			<return type="int" />
 			<param index="0" name="arr" type="Node[]" />
 			<param index="1" name="new_name" type="String" />
 			<description>
+				Renames every live [Node] in [param arr] to [param new_name] and returns how many were renamed. Freed or non-Node entries are skipped: they are read by instance id, never dereferenced.
 			</description>
 		</method>
 		<method name="modify_all_node_names_wrong_way">
-			<return type="void" />
+			<return type="int" />
 			<param index="0" name="arr" type="Node[]" />
 			<param index="1" name="new_name" type="String" />
 			<description>
+				Same result as [method modify_all_node_names], written the slow way on purpose (arguments and elements copied by value) to show the difference in C++.
 			</description>
 		</method>
 		<method name="print_all_node_names">
-			<return type="void" />
+			<return type="int" />
 			<param index="0" name="arr" type="Node[]" />
 			<description>
+				Prints the name of every live [Node] in [param arr] and returns how many were printed. Freed or non-Node entries are skipped.
 			</description>
 		</method>
 		<method name="print_node_name">
-			<return type="void" />
-			<param index="0" name="node" type="Node" />
+			<return type="String" />
+			<param index="0" name="node" type="Variant" />
 			<description>
+				Prints and returns the name of [param node]. A null or freed node is refused with one error and returns an empty [String]: the argument is a [Variant] read by instance id, so a script variable that outlived its node is never read after free.
 			</description>
 		</method>
 		<method name="print_resource_name">
 			<return type="void" />
 			<param index="0" name="resource" type="Resource" />
 			<description>
+				Prints the [member Resource.resource_name] of [param resource] (nothing for null).
 			</description>
 		</method>
 		<method name="spawn_custom_scene">
 			<return type="void" />
 			<param index="0" name="scene_to_spawn" type="PackedScene" />
 			<description>
+				Instantiates [param scene_to_spawn] and frees the instance again (a demo of manual memory management for nodes outside the tree). Null prints a message.
 			</description>
 		</method>
 		<method name="spawn_stuff">
 			<return type="void" />
 			<description>
+				Creates a [Node] named after [member item_name], prints it and frees it (nodes never added to the tree must be freed by hand).
 			</description>
 		</method>
 	</methods>
 	<members>
-		<member name="item_name" type="String" setter="set_item_name" getter="get_item_name" default="&quot;Default Item&quot;">
-		</member>
 		<member name="description" type="String" setter="set_description" getter="get_description" default="&quot;This is a default item description.&quot;">
+			A longer text describing the item.
+		</member>
+		<member name="item_name" type="String" setter="set_item_name" getter="get_item_name" default="&quot;Default Item&quot;">
+			The item's display name. Named [code]item_name[/code], not [code]name[/code]: [Resource] already has [member Resource.resource_name], and shadowing it would split the state in two.
 		</member>
 		<member name="price" type="int" setter="set_price" getter="get_price" default="0">
+			The item's price, [code]0[/code] or more. A negative value is refused with one error and the old value is kept; the inspector range never offers one.
 		</member>
 	</members>
 </class>

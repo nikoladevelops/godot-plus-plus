@@ -6,9 +6,9 @@ func _ready() -> void:
 func test_plugin_functionality()->void:
 	var my_res:ItemData = ItemData.new()
 	
-	print(my_res.name)
-	my_res.name = "Sword"
-	print(my_res.name)
+	print(my_res.item_name)
+	my_res.item_name = "Sword"
+	print(my_res.item_name)
 	
 	print(my_res.price)
 	
@@ -44,6 +44,10 @@ func test_plugin_functionality()->void:
 	
 	print("Print ALL node names after modification")
 	my_res.print_all_node_names(nodes)
+
+	# Nodes never added to the tree are not freed for you.
+	for node in nodes:
+		node.free()
 	
 	
 	
