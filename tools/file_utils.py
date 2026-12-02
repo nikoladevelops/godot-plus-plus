@@ -3,6 +3,7 @@
 All tools/ scripts must use these so behaviour is identical on
 Windows / macOS / Linux regardless of spaces, drives, or locks.
 """
+
 from __future__ import annotations
 
 import os
@@ -10,6 +11,7 @@ import shlex
 import shutil
 import stat
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 
@@ -37,8 +39,8 @@ def atomic_write_text(path: Path | str, content: str, encoding: str = "utf-8") -
             pass
 
 
-def _on_rm_error(func, path, exc_info) -> None:  # noqa: ANN001, ANN202
-    """onerror handler: chmod + retry the failed op (fixes Windows read-only files)."""
+def _on_rm_error(func: Callable[[str], object], path: str, _exc: object) -> None:
+    """rmtree error handler: chmod + retry the failed op (fixes Windows read-only files)."""
     try:
         os.chmod(path, stat.S_IWRITE | stat.S_IREAD)
     except OSError:
@@ -70,7 +72,10 @@ def robust_rmtree(path: Path | str) -> None:
             except OSError:
                 _on_rm_error(os.unlink, str(p), None)
             return
-        shutil.rmtree(str(p), onerror=_on_rm_error)
+        if sys.version_info >= (3, 12):
+            shutil.rmtree(str(p), onexc=_on_rm_error)
+        else:  # onexc is new in 3.12; onerror is deprecated there
+            shutil.rmtree(str(p), onerror=_on_rm_error)
     except OSError as e:
         raise OSError(f"Could not remove {p}: {e}") from e
 
@@ -99,8 +104,45 @@ def quote_cmd(args: list[str]) -> str:
         return " ".join(f'"{a}"' if " " in str(a) else str(a) for a in args)
 
 
+def _flag(name: str) -> bool:
+    import os
+
+    return os.environ.get(name, "").strip().lower() not in ("", "0", "false", "no")
+
+
+def is_scripted() -> bool:
+    """GODOTPP_INTERACTIVE=1: the menus read their answers from a pipe, one line
+    per prompt (`printf '3\\n1\\n' | GODOTPP_INTERACTIVE=1 python setup.py`)."""
+    return _flag("GODOTPP_INTERACTIVE")
+
+
+def is_non_interactive() -> bool:
+    """True for CI, scripts and AI agents: GODOTPP_NONINTERACTIVE=1, CI=true, or
+    no terminal on stdin (unless GODOTPP_INTERACTIVE=1 scripts the answers).
+    Prompts are skipped and the screen is never cleared."""
+    import os
+
+    if is_scripted():
+        return False
+    flag = os.environ.get("GODOTPP_NONINTERACTIVE", "").strip().lower()
+    if flag not in ("", "0", "false", "no"):
+        return True
+    if os.environ.get("CI", "").strip().lower() in ("1", "true", "yes"):
+        return True
+    try:
+        return not sys.stdin.isatty()
+    except (AttributeError, ValueError, OSError):
+        return True
+
+
 def safe_input(prompt: str = "") -> str | None:
-    """input() that returns None on EOF/Ctrl+C instead of crashing (CI-safe)."""
+    """input() that returns None on EOF/Ctrl+C instead of crashing (CI-safe).
+    Non-interactive (is_non_interactive()): returns None at once, like EOF, so
+    a tool never blocks on a pipe that stays open (an agent's or CI's stdin)."""
+    if is_non_interactive():
+        return None
+    if is_scripted():
+        return _read_scripted_line(prompt)
     try:
         return input(prompt)
     except (EOFError, KeyboardInterrupt, OSError, RuntimeError):
@@ -108,3 +150,28 @@ def safe_input(prompt: str = "") -> str | None:
         # Never traceback on prompt.
         print("", file=sys.stderr)
         return None
+
+
+def _read_scripted_line(prompt: str) -> str | None:
+    """One answer line from fd 0, read byte by byte: buffered input() would swallow
+    the answers meant for the tool a menu starts next (it shares the pipe)."""
+    import os
+
+    print(prompt, end="", flush=True)
+    raw = bytearray()
+    try:
+        while True:
+            ch = os.read(0, 1)
+            if not ch:
+                if not raw:
+                    print()
+                    return None
+                break
+            if ch == b"\n":
+                break
+            raw += ch
+    except OSError:
+        return None
+    line = raw.decode("utf-8", errors="replace").rstrip("\r")
+    print(line)
+    return line

@@ -1,4 +1,5 @@
 """Switches the Godot target version + API file. Run: python tools/change_godot_target_version.py"""
+
 from __future__ import annotations
 
 import sys
@@ -78,14 +79,16 @@ def discover_extension_apis() -> list[dict[str, Any]]:
                     # Fallback to as_posix string if not under PROJECT_ROOT
                     relative_path = file_path.as_posix()
 
-                available_versions.append({
-                    "version": version_str,
-                    "major": major_i,
-                    "minor": minor_i,
-                    "file_name": file_path.name,
-                    "path": file_path,
-                    "relative_path": relative_path
-                })
+                available_versions.append(
+                    {
+                        "version": version_str,
+                        "major": major_i,
+                        "minor": minor_i,
+                        "file_name": file_path.name,
+                        "path": file_path,
+                        "relative_path": relative_path,
+                    }
+                )
         except (json.JSONDecodeError, OSError, UnicodeDecodeError) as e:
             print(f"Warning: Failed to read {file_path.name}: {e}", file=sys.stderr)
 
@@ -116,7 +119,9 @@ def select_godot_target_version() -> None:
         print(f"  [{idx}] Godot {item['version']} ({item['file_name']}){is_current}")
 
     print("  [q] Quit without changing")
-    print("\nWarning: After changing the Godot target version, you need to recompile your code for the changes to take effect.\n")  # noqa: E501
+    print(
+        "\nWarning: After changing the Godot target version, you need to recompile your code for the changes to take effect.\n"  # noqa: E501
+    )
 
     while True:
         _u = safe_input("\nSelect a version number or 'q' to quit: ")

@@ -1,4 +1,5 @@
 """Copies icons/ into the project + updates [icons]. Run: python tools/update_icons.py. Returns 0 ok, 1 error."""
+
 from __future__ import annotations
 
 import sys
@@ -17,7 +18,7 @@ from tools.file_utils import robust_rmtree, safe_input
 from tools.gdextension_file_helper import update_icons_in_gdextension
 from tools.paths import (
     ICONS_SOURCE_DIR,
-    _sanitize_plugin_name,
+    sanitize_plugin_name,
     get_gdextension_file_path,
     get_godot_project_dir,
     get_plugin_dir,
@@ -30,7 +31,7 @@ def print_instructions_and_prompt(project_folder: str, plugin_name: str) -> bool
     clear_screen()
     print("Update GDExtension Node Icons Tool\n")
 
-    print(f"Target Project Folder : {project_folder}")
+    print(f"Target Project Folder : {project_folder or 'test_project'}")
     print(f"Target Plugin File    : {plugin_name}/{plugin_name}.gdextension\n")
 
     print("HOW IT WORKS:")
@@ -48,6 +49,8 @@ def print_instructions_and_prompt(project_folder: str, plugin_name: str) -> bool
 
     print("-" * 50)
 
+    if "--yes" in sys.argv:  # python setup.py update-icons (scripts, agents)
+        return True
     while True:
         _raw = safe_input("Are you sure you want to update node icons now? (y/q): ")
         if _raw is None:
@@ -63,13 +66,20 @@ def print_instructions_and_prompt(project_folder: str, plugin_name: str) -> bool
             print("Invalid input. Please enter 'y' to proceed or 'q' to quit.")
 
 
-def clean_destination_directory(project_icons_dest: Path, godot_imported_dir: Path) -> None:
+def clean_destination_directory(project_icons_dest: Path, godot_imported_dir: Path, new_icon_names: set[str]) -> None:
     """
     Completely wipes the destination icons directory (including old .import files)
-    and removes matching imported cache files in .godot/imported/.
-    Cross-OS: robust rmtree (read-only/locks), case-insensitive cache match.
+    and removes the import cache of the plugin's icons (old and new) in .godot/imported/.
+    Only the plugin's own icon files are touched: the game's other SVGs keep their imports
+    (matching any name containing "svg" once wiped every SVG import of the project).
+    Cross-OS: robust rmtree (read-only/locks).
     """
+    icon_names = {n.lower() for n in new_icon_names}
     if project_icons_dest.exists():
+        try:
+            icon_names.update(p.name.lower() for p in project_icons_dest.glob("*.svg"))
+        except OSError:
+            pass
         print("Cleaning old icons and stale .import files...")
         try:
             robust_rmtree(project_icons_dest)
@@ -82,24 +92,13 @@ def clean_destination_directory(project_icons_dest: Path, godot_imported_dir: Pa
     except OSError as e:
         raise OSError(f"Could not create icons dir {project_icons_dest}: {e}") from e
 
-    # Clean .godot/imported cache for icon files to prevent stale import loops
+    # Godot names an imported file "<source file name>-<md5 of its path>.<ext>"
+    # (.ctex, .md5, ...): drop exactly the plugin's icons so Godot re-imports them.
     try:
         if godot_imported_dir.exists():
-            for imported_file in godot_imported_dir.glob("*.md5"):
-                lname = imported_file.name.lower()
-                if "icons" in lname or "svg" in lname:
-                    try:
-                        imported_file.unlink(missing_ok=True)
-                        imported_file.with_suffix(".stex").unlink(missing_ok=True)
-                        imported_file.with_suffix(".ctex").unlink(missing_ok=True)
-                        # Also drop .import sidecars (case-insensitive).
-                        imported_file.with_suffix(".import").unlink(missing_ok=True)
-                    except OSError:
-                        pass
-            # Uppercase variants on Linux (case-sensitive FS): *.MD5
-            for imported_file in godot_imported_dir.glob("*.MD5"):
-                lname = imported_file.name.lower()
-                if "icons" in lname or "svg" in lname:
+            for imported_file in godot_imported_dir.iterdir():
+                source_name = imported_file.name.rsplit("-", 1)[0].lower()
+                if source_name in icon_names:
                     try:
                         imported_file.unlink(missing_ok=True)
                     except OSError:
@@ -115,7 +114,7 @@ def update_gdextension_icons() -> int:
     __main__ via sys.exit): 0 success / nothing-to-do, 1 failure. Never raises
     on expected failures; unexpected OSError/ValueError propagate to __main__.
     """
-    plugin_name = _sanitize_plugin_name(config.getPluginName())
+    plugin_name = sanitize_plugin_name(config.getPluginName())
     project_folder = config.getGodotProjectFolder()
 
     if not print_instructions_and_prompt(project_folder, plugin_name):
@@ -163,7 +162,7 @@ def update_gdextension_icons() -> int:
         return 1
 
     # Wipe destination icons folder & import cache
-    clean_destination_directory(project_icons_dest, godot_imported_dir)
+    clean_destination_directory(project_icons_dest, godot_imported_dir, {f.name for f in svg_files})
 
     # Copy fresh SVGs and build mapping dictionary
     icon_mappings = {}

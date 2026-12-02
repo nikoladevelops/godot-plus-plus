@@ -5,9 +5,10 @@
   "savedGodotPaths": [],
   "godotProjectFolder": "",
   "ltoMode": "none",
-  "selectedBuildProfile": "2d_build_profile.json",
-  "extensionApiPath": "godot-cpp/gdextension/extension_api.json",
-  "reloadable": true,
+  "selectedBuildProfile": "none",
+  "extensionApiPath": "godot-cpp/gdextension/extension_api-4-7.json",
+  "reloadable": false,
   "editorTargetMode": "debug",
-  "debugSymbols": "no"
+  "debugSymbols": "no",
+  "extraProjectFolders": []
 }

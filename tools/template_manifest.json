@@ -1,0 +1,36 @@
+{
+  "_": "Files the template owns: python setup.py update-template replaces them with the newest Godot++ version when you never edited them (a locally edited file gets the new version beside it as <file>.template-new). Everything else (src/, doc_classes/, icons/, your tests, tools/config.json, the .gdextension manifest, README.md) is yours and never touched.",
+  "repository": "https://github.com/nikoladevelops/godot-plus-plus.git",
+  "branch": "main",
+  "owned": [
+    "setup.py",
+    "SConstruct",
+    "methods.py",
+    "pyproject.toml",
+    ".clang-format",
+    ".editorconfig",
+    "AGENTS.md",
+    "CLAUDE.md",
+    ".claude/skills/**",
+    "tools/*.py",
+    "tools/template_manifest.json",
+    "tools/tests/*.py",
+    ".github/scripts/*",
+    ".github/workflows/tests.yml",
+    ".github/workflows/build-plugin.yml",
+    ".vscode/tasks.json",
+    ".vscode/launch.json",
+    ".vscode/extensions.json",
+    ".zed/tasks.json",
+    ".zed/debug.json",
+    ".run/*.run.xml",
+    "src/live_object.hpp",
+    "test_project/.gutconfig.json",
+    "test_project/tests/common/extension_test.gd",
+    "test_project/tests_meta/*",
+    "test_project/addons/gut/**"
+  ],
+  "never": [
+    "tools/config.json"
+  ]
+}

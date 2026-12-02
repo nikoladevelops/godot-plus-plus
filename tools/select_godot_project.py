@@ -1,4 +1,5 @@
 """Picks the target Godot project folder. Run: python tools/select_godot_project.py"""
+
 from __future__ import annotations
 
 import sys
@@ -70,6 +71,22 @@ def discover_godot_projects() -> list[Path]:
     return sorted(godot_projects, key=lambda p: p.name.lower())
 
 
+def stored_project_folder(folder: Path) -> str:
+    """What config.json keeps: '' for test_project (the default), a path relative to the
+    repository for a project inside it (tools/config.json is committed: never anyone's
+    absolute path for a folder every clone has), the absolute path otherwise."""
+    try:
+        resolved = folder.resolve(strict=False)
+        root = PROJECT_ROOT.resolve(strict=False)
+    except (OSError, RuntimeError):
+        return str(folder)
+    if resolved == root / "test_project":
+        return ""
+    if root in resolved.parents:
+        return resolved.relative_to(root).as_posix()
+    return str(resolved)
+
+
 def select_godot_project() -> None:
     """Lists workspace projects + custom path option, saves your pick."""
     clear_screen()
@@ -134,27 +151,23 @@ def select_godot_project() -> None:
             # Save full absolute path string for ultimate flexibility across systems.
             # Don't resolve() foreign-OS absolutes (E:\ on Linux) or \\?\ prefixes:
             # resolving would mangle them into CWD-relative garbage.
-            from tools.paths import _is_absolute_cross_platform
+            from tools.paths import is_absolute_cross_platform
 
             try:
                 from pathlib import PureWindowsPath as _PWP
 
-                _foreign = _is_absolute_cross_platform(
-                    str(custom_path)
-                ) and _PWP(str(custom_path)).is_absolute()
+                _foreign = is_absolute_cross_platform(str(custom_path)) and _PWP(str(custom_path)).is_absolute()
             except (OSError, ValueError):
                 _foreign = False
             try:
-                final_path_str = (
-                    str(custom_path)
-                    if _foreign
-                    else str(custom_path.resolve(strict=False))
-                )
+                final_path_str = str(custom_path) if _foreign else str(custom_path.resolve(strict=False))
             except (OSError, RuntimeError):
                 final_path_str = str(custom_path)
+            if not _foreign:
+                final_path_str = stored_project_folder(Path(final_path_str))
             config.setGodotProjectFolder(final_path_str)
 
-            print(f"\nSuccessfully set active Godot project path to: '{final_path_str}'")
+            print(f"\nSuccessfully set active Godot project path to: '{final_path_str or 'test_project'}'")
             print("SCons will now copy compiled binaries directly into this external project folder.")
             _ = safe_input("\nPress Enter to continue...")
             return
@@ -163,14 +176,10 @@ def select_godot_project() -> None:
             idx = int(choice)
             if 1 <= idx <= len(discovered_projects):
                 selected_dir = discovered_projects[idx - 1]
-                # Save either full path or name depending on standard usage; storing full absolute path here for robust support  # noqa: E501
-                try:
-                    final_path_str = str(selected_dir.resolve(strict=False))
-                except (OSError, RuntimeError):
-                    final_path_str = str(selected_dir)
+                final_path_str = stored_project_folder(selected_dir)
                 config.setGodotProjectFolder(final_path_str)
 
-                print(f"\nSuccessfully set active Godot project folder to: '{final_path_str}'")
+                print(f"\nSuccessfully set active Godot project folder to: '{final_path_str or 'test_project'}'")
                 print("SCons will now copy compiled binaries directly into this project folder.")
                 _ = safe_input("\nPress Enter to continue...")
                 return

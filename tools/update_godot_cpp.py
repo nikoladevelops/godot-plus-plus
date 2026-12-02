@@ -1,4 +1,5 @@
 """Updates the godot-cpp submodule to latest. Run: python tools/update_godot_cpp.py"""
+
 from __future__ import annotations
 
 import sys
@@ -24,7 +25,9 @@ def update_godot_cpp_version() -> None:
     """Pulls the newest godot-cpp submodule commit."""
     print("Tool For Updating godot_cpp Version By @realNikich\n")
 
-    print("By updating the submodule version, bug fixes will be applied and new target versions of Godot could become available.\n")  # noqa: E501
+    print(
+        "By updating the submodule version, bug fixes will be applied and new target versions of Godot could become available.\n"  # noqa: E501
+    )
 
     if not check_godot_cpp_submodule_initialized():
         initialize_current_submodule_version()
@@ -36,10 +39,7 @@ def update_godot_cpp_version() -> None:
         sys.exit(1)
     if has_updates:
         while True:
-            _u = safe_input(
-                "There is a new version of godot_cpp available. "
-                "Do you want to update to latest? [y/n/q]: "
-            )
+            _u = safe_input("There is a new version of godot_cpp available. Do you want to update to latest? [y/n/q]: ")
             if _u is None:
                 print("\nCancelled (no input).")
                 sys.exit(0)

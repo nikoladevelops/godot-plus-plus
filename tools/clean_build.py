@@ -1,4 +1,5 @@
 """Wipes bin/ + SCons artifacts. Run: python tools/clean_build.py"""
+
 from __future__ import annotations
 
 import sys
@@ -63,7 +64,7 @@ if __name__ == "__main__":
         print("\nCancelled.")
         sys.exit(0)
 
-    if choice == 'q':
+    if choice == "q":
         print("Quitting...")
         sys.exit(0)
 

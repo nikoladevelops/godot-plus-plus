@@ -1,4 +1,5 @@
 """Compiles the release (optimized) build. Run: python tools/compile_release_build.py"""
+
 from __future__ import annotations
 
 import sys
@@ -20,6 +21,12 @@ if __name__ == "__main__":
         # CI/non-interactive: generous timeout instead of hanging forever.
         timeout = 3600 if _os.environ.get("CI") else None
         rc = run_scons_build(target="template_release", timeout=timeout)
+        if rc == 0 and sys.platform.startswith("linux"):
+            # A release is what you ship: say whether other machines can run it.
+            from tools.check_binary import main as check_binary
+
+            print()
+            check_binary([])
         raise SystemExit(rc)
     except KeyboardInterrupt:
         print("\nBuild cancelled by user.")

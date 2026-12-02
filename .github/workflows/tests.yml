@@ -1,0 +1,191 @@
+name: Tests
+
+# Every push and pull request: Python lint, test lint and C++ format; then the
+# extension is built and its GUT suites run headless (leak-checked) on Linux,
+# Windows (MSVC) and macOS (Clang), against every Godot version the matrix
+# lists. Linux also runs the portability check, the GNU unique-symbol check,
+# the editor smoke run and the suites on the release (LTO) library.
+# Weekly (or on demand): the suites under AddressSanitizer and UBSan.
+
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      sanitizers:
+        description: "Also run the ASan / UBSan jobs"
+        type: boolean
+        default: false
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GODOTPP_NONINTERACTIVE: "1"
+  CLANG_FORMAT_VERSION: "23.1.3"
+
+jobs:
+  static:
+    name: Lint and format
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install ruff basedpyright scons "clang-format==${CLANG_FORMAT_VERSION}"
+      - name: Python lint (ruff)
+        run: ruff check tools setup.py .github/scripts
+      - name: Python types (basedpyright, strict, pyproject.toml)
+        run: basedpyright tools setup.py .github/scripts
+      - name: Test lint
+        run: python tools/lint_tests.py
+      - name: C++ format check
+        run: python tools/format_code.py --check
+
+  tools:
+    # The template's own tooling (setup.py, build/test/web/update tools) on every OS.
+    name: Tool tests (${{ matrix.os }}, Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
+        python: ["3.12"]
+        include:
+          - os: ubuntu-24.04
+            python: "3.10" # the oldest Python the tools support
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install scons
+      - name: Tool tests
+        run: python setup.py test-tools
+
+  web:
+    # The extension built for the web with the Emscripten of Godot's own web
+    # templates (tools/build.py EMSCRIPTEN_FOR_GODOT), threaded and not.
+    name: Web build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python -m pip install scons
+      - name: Emscripten version for the target Godot
+        id: emver
+        run: echo "version=$(python -c "from tools.build import required_emscripten; from tools.config_manager import config; print(required_emscripten(config.getGodotVersion()))")" >> "$GITHUB_OUTPUT"
+      - uses: emscripten-core/setup-emsdk@v16
+        with:
+          version: ${{ steps.emver.outputs.version }}
+      - name: Web build (Thread Support on)
+        run: python setup.py build-web --threads yes
+      - name: Web build (Thread Support off)
+        run: python setup.py build-web --threads no
+
+  suites:
+    name: Suites (${{ matrix.os }}, Godot ${{ matrix.godot }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
+        # The versions your plugin supports (compatibility_minimum and up):
+        # add a new release candidate here the day it is announced.
+        godot: ["4.7.2-stable", "4.8-rc1"]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python -m pip install scons
+      - name: Restore the SCons cache
+        uses: actions/cache@v5
+        with:
+          path: .scons-cache
+          key: scons-${{ matrix.os }}-${{ hashFiles('godot-cpp/**/*.hpp', 'src/**') }}
+          restore-keys: scons-${{ matrix.os }}-
+      - name: Install Godot ${{ matrix.godot }}
+        run: python .github/scripts/install_godot.py ${{ matrix.godot }}
+      - name: Build the debug library
+        env:
+          SCONS_CACHE: ${{ github.workspace }}/.scons-cache
+        run: python setup.py build-debug
+      - name: Install the plugin into the test project
+        run: python .github/scripts/install_plugin.py
+      - name: Harness self-test
+        run: python tools/run_tests.py --self-test
+      - name: Full suite (debug library)
+        run: python tools/run_tests.py --report
+      - name: "No GNU unique symbols (they pin the library: Orphan StringName leaks)"
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          bad=0
+          for lib in test_project/addons/*/bin/linux/*.so; do
+            syms=$(readelf -W --dyn-syms "$lib" | grep -E " UNIQUE |<OS specific>: 10" | awk '{print $NF}' | c++filt)
+            if [ -n "$syms" ]; then echo "::error::$lib has GNU unique symbols:"; echo "$syms"; bad=1; fi
+          done
+          exit $bad
+      - name: Portability (what only MSVC / Clang reject)
+        if: runner.os == 'Linux'
+        run: python tools/check_portability.py
+      - name: Editor smoke
+        if: runner.os == 'Linux'
+        run: python tools/run_editor_smoke.py
+      - name: Full suite (release library)
+        if: runner.os == 'Linux'
+        env:
+          SCONS_CACHE: ${{ github.workspace }}/.scons-cache
+        run: |
+          python setup.py build-release
+          python .github/scripts/install_plugin.py
+          python tools/run_release_tests.py --no-build
+      - name: Upload the results
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: test-results-${{ matrix.os }}-${{ matrix.godot }}
+          path: test_project/test_results/summary.json
+          if-no-files-found: ignore
+
+  sanitizers:
+    name: Sanitizer (${{ matrix.sanitizer }})
+    if: github.event_name == 'schedule' || inputs.sanitizers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitizer: [address, undefined]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python -m pip install scons
+      - name: Install Godot
+        run: python .github/scripts/install_godot.py 4.7.2-stable
+      - name: Build the debug library
+        run: python setup.py build-debug
+      - name: Install the plugin into the test project
+        run: python .github/scripts/install_plugin.py
+      - name: Sanitizer run
+        run: python tools/run_sanitizer_tests.py --sanitizer ${{ matrix.sanitizer }}

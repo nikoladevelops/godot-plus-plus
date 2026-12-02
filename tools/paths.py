@@ -1,4 +1,5 @@
 """Single place for every path (project, plugin, manifest, profiles). Run: imported, never directly."""
+
 from __future__ import annotations
 
 import platform as _platform
@@ -57,7 +58,7 @@ def _strip_outer_quotes(text: str) -> str:
     return cleaned.strip('"').strip("'").strip()
 
 
-def normalize_user_path(user_input: str) -> Path | None:
+def normalize_user_path(user_input: object) -> Path | None:
     """
     Sanitize raw path input across Windows, macOS and Linux.
 
@@ -85,6 +86,7 @@ def normalize_user_path(user_input: str) -> Path | None:
     # vars manually so shared configs keep working cross-OS. Unknown vars stay
     # literal (foreign-OS entries are preserved, not mangled).
     if "%" in cleaned:
+
         def _pct_sub(m: _re_env.Match[str]) -> str:
             return _os2.environ.get(m.group(1), m.group(0))
 
@@ -125,7 +127,7 @@ def normalize_user_path(user_input: str) -> Path | None:
     # Windows drives like E:\ look like a filename on Linux, so handle them
     # separately and keep the original form instead of mangling it.
     # Includes \\?\ long-path prefix (must not be resolved against PROJECT_ROOT).
-    if _is_absolute_cross_platform(cleaned) or cleaned.startswith("\\\\?\\"):
+    if is_absolute_cross_platform(cleaned) or cleaned.startswith("\\\\?\\"):
         from pathlib import PureWindowsPath
 
         if PureWindowsPath(cleaned).is_absolute() or cleaned.startswith("\\\\?\\"):
@@ -150,7 +152,7 @@ def normalize_user_path(user_input: str) -> Path | None:
             return None
 
 
-def _is_absolute_cross_platform(path_str: str) -> bool:
+def is_absolute_cross_platform(path_str: str) -> bool:
     """Check if a path is absolute on any OS, including Windows drives on Linux."""
     import os as _os
     import re as _re
@@ -205,7 +207,7 @@ def get_godot_project_dir() -> Path:
     if not project_str:
         return PROJECT_ROOT / "test_project"
 
-    if _is_absolute_cross_platform(project_str):
+    if is_absolute_cross_platform(project_str):
         from pathlib import PureWindowsPath
 
         # Don't let a Windows path like E:\ get mangled when this runs on Linux
@@ -238,7 +240,7 @@ def get_godot_project_dir() -> Path:
     return workspace_resolved
 
 
-def _sanitize_plugin_name(raw_name: object) -> str:
+def sanitize_plugin_name(raw_name: object) -> str:
     """Enforce ^[a-z0-9_]+$ (same as setPluginName); fall back to plugin_name.
 
     Hand-edited config.json bypasses the setter, so 'My Plugin!', 'foo-bar',
@@ -278,7 +280,7 @@ def get_plugin_dir_for(plugin_name: object) -> Path:
     get_godot_project_dir()/addons/_sanitize rules, so callers never
     hand-build `addons/<name>` strings that drift across OSes.
     """
-    return get_godot_project_dir() / "addons" / _sanitize_plugin_name(plugin_name)
+    return get_godot_project_dir() / "addons" / sanitize_plugin_name(plugin_name)
 
 
 def get_plugin_dir() -> Path:
@@ -293,7 +295,7 @@ def get_gdextension_file_path_for(plugin_name: object) -> Path:
 
     Same PROJECT_ROOT/_sanitize rules as get_gdextension_file_path().
     """
-    return PROJECT_ROOT / f"{_sanitize_plugin_name(plugin_name)}.gdextension"
+    return PROJECT_ROOT / f"{sanitize_plugin_name(plugin_name)}.gdextension"
 
 
 def get_gdextension_file_path() -> Path:
@@ -338,7 +340,7 @@ def get_selected_extension_api_path() -> Path:
         normalized = rel_path_str.replace("\\", "/")
         if ".." in normalized.split("/"):
             return GDEXTENSION_APIS_PATH / "extension_api.json"
-        if _is_absolute_cross_platform(rel_path_str):
+        if is_absolute_cross_platform(rel_path_str):
             # Absolute-outside paths are rejected (unlike project dirs, which may
             # legitimately live anywhere): a stray absolute here would silently
             # point the build at foreign headers.

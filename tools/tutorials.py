@@ -1,4 +1,5 @@
 """Prints tutorial links. Run: python tools/tutorials.py"""
+
 from __future__ import annotations
 
 import sys

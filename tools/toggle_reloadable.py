@@ -1,4 +1,5 @@
 """Switches hot reloading (reloadable true/false). Run: python tools/toggle_reloadable.py"""
+
 from __future__ import annotations
 
 import sys
@@ -38,6 +39,13 @@ def display_info_and_recommendations() -> None:
     print("  - Static / Singleton State: Static variables inside C++ are reset on reload.")
     print("  - ClassDB Changes: Adding/removing member variables or binding new methods")
     print("    during hot reload sometimes requires an editor restart anyway.")
+    print("  - Measured: a hot reload at a fresh project's FIRST editor launch corrupted the")
+    print("    heap (BlastBullets2D: 5 of 20 launches aborted, 0 of 20 with it off).")
+    print("  - Docs: after a hot reload that changed only documentation, the running editor")
+    print("    keeps the old class reference until Project > Reload Current Project.")
+    print()
+    print("• Default: OFF. Exported plugins always ship with reloadable = false (export tool).")
+    print("  Without hot reload: rebuild, then Project > Reload Current Project (a few seconds).")
     print()
     print("• Recommendations:")
     print("  1. Turned ON (true):  Use during active daily C++ logic development.")
@@ -57,7 +65,9 @@ def toggle_reloadable() -> None:
     manifest_path = get_gdextension_file_path()
 
     print(f"Target Manifest: {manifest_path.name}")
-    print(f"Current Hot Reload Status: {'ENABLED (reloadable = true)' if current_status else 'DISABLED (reloadable = false)'}\n")  # noqa: E501
+    print(
+        f"Current Hot Reload Status: {'ENABLED (reloadable = true)' if current_status else 'DISABLED (reloadable = false)'}\n"  # noqa: E501
+    )
 
     print("Options:")
     print("  [1] Enable Hot Reloading (reloadable = true)")

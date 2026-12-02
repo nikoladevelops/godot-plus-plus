@@ -1,4 +1,5 @@
 """Switches LTO mode for release builds. Run: python tools/change_lto_mode.py"""
+
 from __future__ import annotations
 
 import sys
@@ -21,8 +22,12 @@ def change_lto_setting() -> None:
     clear_screen()
     print("Configure Link Time Optimization (LTO) Tool by @realNikich")
 
-    print("Warning - This affects only the local release build, NOT the github actions workflow (for that check inside .github/workflows)")  # noqa: E501
-    print("Warning - Enabling LTO optimization might cause issues on different platforms. If compilation fails all of a sudden disable it.")  # noqa: E501
+    print(
+        "Warning - This affects only the local release build, NOT the github actions workflow (for that check inside .github/workflows)"  # noqa: E501
+    )
+    print(
+        "Warning - Enabling LTO optimization might cause issues on different platforms. If compilation fails all of a sudden disable it."  # noqa: E501
+    )
 
     current_lto = config.getLtoMode()
     print(f"Current LTO Setting: {current_lto}\n")

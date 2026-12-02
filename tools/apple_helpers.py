@@ -1,4 +1,5 @@
 """macOS framework / iOS xcframework assembly for SCons. Run: imported by SConstruct."""
+
 from __future__ import annotations
 
 import shutil
@@ -29,7 +30,7 @@ def generate_info_plist(libname: str, platform: str, target: str, precision: str
     framework_name = _plist_escape(f"lib{libname}.{platform}.{target}.{precision}")
     bundle_id = _plist_escape(f"{bundle_id_prefix}.{libname}")
 
-    if platform == 'macos':
+    if platform == "macos":
         supported_platform = "MacOSX"
         min_version = "10.13"
     else:  # ios
@@ -153,17 +154,25 @@ def _write_plist_with_content(target_nodes: Any, source_nodes: Any, env: Any, co
     write_info_plist(target_nodes, source_nodes, env, content)
 
 
-def build_apple_framework(env: Any, libname: str, lib_filename: str, precision: str, bundle_id_prefix: str, sources: list[Any], build_target: str) -> tuple[Any, Any]:  # noqa: E501
+def build_apple_framework(
+    env: Any,
+    libname: str,
+    lib_filename: str,
+    precision: str,
+    bundle_id_prefix: str,
+    sources: list[Any],
+    build_target: str,
+) -> tuple[Any, Any]:  # noqa: E501
     """Builds the macOS .framework or iOS .xcframework. No shell strings, so spaces in paths are fine."""
     if not build_target:
         raise ValueError("The build target parameter is required.")
 
-    platform = env['platform']
+    platform = env["platform"]
     # Use File/Dir nodes (not f-strings with /) so SCons handles separators.
     temp_lib = env.SharedLibrary(env.File(f"bin/{platform}/{lib_filename}").path, source=sources)
 
-    if platform == 'macos':
-        if env.get('arch') != 'universal':
+    if platform == "macos":
+        if env.get("arch") != "universal":
             raise ValueError(
                 f"macOS framework builds require arch=universal, got {env.get('arch')!r}. "
                 "SConstruct normalizes this before filenames are computed."
@@ -173,7 +182,7 @@ def build_apple_framework(env: Any, libname: str, lib_filename: str, precision: 
         framework_dir = f"bin/{platform}/{framework_name}"
         plist_file = f"{framework_dir}/Info.plist"
 
-        plist_content = generate_info_plist(libname, 'macos', build_target, precision, bundle_id_prefix)
+        plist_content = generate_info_plist(libname, "macos", build_target, precision, bundle_id_prefix)
         plist_target = env.Command(
             plist_file,
             [],
@@ -188,7 +197,7 @@ def build_apple_framework(env: Any, libname: str, lib_filename: str, precision: 
         return library, framework_dir
 
     else:  # ios
-        if not env.get('arch'):
+        if not env.get("arch"):
             raise ValueError("iOS builds require arch to be set (SConstruct defaults to arm64).")
         temp_fw_name = f"lib{libname}.ios.{build_target}.{precision}.framework"
         framework_binary = f"lib{libname}.ios.{build_target}.{precision}"
@@ -196,7 +205,7 @@ def build_apple_framework(env: Any, libname: str, lib_filename: str, precision: 
         temp_fw_dir = f"bin/{platform}/{temp_fw_name}"
         plist_file = f"{temp_fw_dir}/Info.plist"
 
-        plist_content = generate_info_plist(libname, 'ios', build_target, precision, bundle_id_prefix)
+        plist_content = generate_info_plist(libname, "ios", build_target, precision, bundle_id_prefix)
         plist_target = env.Command(
             plist_file,
             [],

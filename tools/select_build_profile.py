@@ -1,4 +1,5 @@
 """Picks which build profile SCons uses. Run: python tools/select_build_profile.py"""
+
 from __future__ import annotations
 
 import sys
@@ -30,7 +31,7 @@ def select_build_profile() -> None:
     print("  classes from the binding headers. If a profile is inaccurate, you can edit it manually.")
     print()
     print("• Recommended Workflow:")
-    print("  1. Early Development: Stick to standard '2D Profile' or '3D Profile'.")
+    print("  1. Early Development: [0] None (the whole Godot API: no class is ever missing).")
     print("  2. Project Completion: Switch to a 'Custom Profile' (auto-detection). This generates")
     print("     the leanest possible binary and saves huge CI/CD build time in GitHub Actions.")
     print()

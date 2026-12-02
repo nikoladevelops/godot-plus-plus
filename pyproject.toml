@@ -12,10 +12,13 @@ exclude = ["godot-cpp"]
 ignore = ["godot-cpp"]
 
 [tool.ruff]
-target-version = "py314"
+target-version = "py310"  # the oldest Python the tools support: ruff must never emit newer syntax
 line-length = 120
 exclude = ["godot-cpp"]
 
 [tool.ruff.lint]
 select = ["E", "F", "BLE", "TID"]
 ignore = []
+
+[tool.ruff.lint.per-file-ignores]
+"tools/editor_configs.py" = ["E501"]  # the Rider XML templates keep one element per line

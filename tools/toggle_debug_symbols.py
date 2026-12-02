@@ -1,4 +1,5 @@
 """Toggles debug symbols (yes/no) in config. Run: python tools/toggle_debug_symbols.py"""
+
 from __future__ import annotations
 
 import sys
@@ -40,7 +41,7 @@ if __name__ == "__main__":
     print("   (build-plugin.yml) does NOT read this configuration variable.")
     print("   If you are building releases via CI/CD workflows and explicitly")
     print("   require debug symbols on cloud runners, you must manually edit")
-    print("   the workflow file and append `debug_symbols=\"yes\"` to SCons.")
+    print('   the workflow file and append `debug_symbols="yes"` to SCons.')
     print("\n4. DEBUGGER ATTACHMENT:")
     print("   Setting this to 'yes' allows native debuggers (like VS Code,")
     print("   GDB, LLDB, or Zed) to map machine code back to your C++ source")
@@ -53,14 +54,14 @@ if __name__ == "__main__":
         sys.exit(0)
     choice = _raw.strip().lower()
 
-    if choice == 'q':
+    if choice == "q":
         print("Quitting...")
         sys.exit(0)
-    elif choice in ['y', 'yes']:
+    elif choice in ["y", "yes"]:
         config.setDebugSymbols("yes")
         print("\n[SUCCESS] Debug symbols ENABLED in config.json.")
         print("Reminder: Turn this off before compiling your final release build to avoid bloated binaries.")
-    elif choice in ['n', 'no']:
+    elif choice in ["n", "no"]:
         config.setDebugSymbols("no")
         print("\n[SUCCESS] Debug symbols DISABLED in config.json.")
     else:

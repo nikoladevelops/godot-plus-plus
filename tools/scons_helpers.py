@@ -1,4 +1,5 @@
 """Runs SCons + tool scripts (live output, timeouts, exit codes). Run: imported by tools."""
+
 from __future__ import annotations
 
 import os
@@ -6,7 +7,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import Literal
+from typing import IO, Literal
 
 # Bootstrap so absolute imports work whether run as `python tools/foo.py` or `python -m tools.foo`
 if str(Path(__file__).resolve().parent.parent) not in sys.path:
@@ -16,12 +17,38 @@ if str(Path(__file__).resolve().parent) not in sys.path:
 
 from tools.config_manager import config
 from tools.paths import PROJECT_ROOT, TOOLS_DIR
+from tools.file_utils import is_non_interactive  # noqa: F401 - re-exported for tools
 
 BuildTarget = Literal["template_debug", "template_release"]
 
 
+def build_stamp_path() -> Path:
+    """Written only after a SUCCESSFUL build, next to the installed library.
+    tools/run_tests.py refuses to run while any source is newer than it, so a
+    failed build is never tested against the previous library (objects that
+    compiled before the error would otherwise look up to date)."""
+    from tools.paths import get_plugin_dir
+
+    return get_plugin_dir() / "bin" / ".build_stamp"
+
+
+def write_build_stamp(target: str) -> None:
+    stamp = build_stamp_path()
+    try:
+        stamp.parent.mkdir(parents=True, exist_ok=True)
+        stamp.write_text(target + "\n", encoding="utf-8")
+    except OSError as e:
+        print(f"Warning: could not write the build stamp {stamp}: {e}", file=sys.stderr)
+
+
 def _resolve_scons_command() -> list[str]:
-    """Find the scons binary, or fall back to python -m scons if it's not on PATH."""
+    """Find the scons binary, or fall back to python -m scons if it's not on PATH.
+    GODOTPP_SCONS overrides it with a command line (a wrapper, or the tool tests' fake)."""
+    override = os.environ.get("GODOTPP_SCONS", "").strip()
+    if override:
+        import shlex
+
+        return shlex.split(override, posix=os.name != "nt")
     scons_exe = shutil.which("scons")
     if scons_exe:
         # Windows pip creates scons.bat/.cmd which needs a shell, so use -m instead.
@@ -35,16 +62,17 @@ def _resolve_scons_command() -> list[str]:
 
 def pause(msg: str = "Press Enter to continue...") -> None:
     """Pause until the user hits Enter. Handles pipes and Ctrl+C quietly."""
-    try:
-        _ = input(msg)
-    except (EOFError, KeyboardInterrupt, OSError, RuntimeError):
-        # OSError: closed stdin (e.g. <&-). RuntimeError: lost sys.stdin.
-        # Never traceback on pause.
-        pass
+    from tools.file_utils import safe_input
+
+    _ = safe_input(msg)  # None at once without a terminal; a scripted line otherwise
 
 
 def clear_screen() -> None:
     """Clear the screen. Does nothing if it fails, so the menu never crashes."""
+    from tools.file_utils import is_scripted
+
+    if is_non_interactive() or is_scripted():
+        return  # an agent, CI or scripted log keeps its earlier output
     try:
         if os.name == "nt":
             import platform as _platform
@@ -90,7 +118,7 @@ def _stream_popen(args: list[str], cwd: str, timeout: int | None = None) -> tupl
     stderr_lines: list[str] = []
     q: queue.Queue[tuple[str, str | None]] = queue.Queue()
 
-    def _reader(stream, tag: str) -> None:
+    def _reader(stream: IO[str] | None, tag: str) -> None:
         try:
             assert stream is not None
             for line in iter(stream.readline, ""):
@@ -98,7 +126,8 @@ def _stream_popen(args: list[str], cwd: str, timeout: int | None = None) -> tupl
         finally:
             q.put((tag, None))
             try:
-                stream.close()
+                if stream is not None:
+                    stream.close()
             except (OSError, ValueError):
                 pass
 
@@ -158,8 +187,8 @@ def _stream_popen(args: list[str], cwd: str, timeout: int | None = None) -> tupl
     return returncode or 0, "".join(stdout_lines), "".join(stderr_lines)
 
 
-def run_tool_script(script_filename: str) -> int:
-    """Run one of the tool scripts in tools/. Returns exit code (0=ok)."""
+def run_tool_script(script_filename: str, args: list[str] | None = None) -> int:
+    """Run one of the tool scripts in tools/ (with optional arguments). Returns exit code (0=ok)."""
     script_path = TOOLS_DIR / script_filename
     if not script_path.is_file():
         print(f"Error: tool script not found: {script_path}", file=sys.stderr)
@@ -167,7 +196,7 @@ def run_tool_script(script_filename: str) -> int:
         return 1
     try:
         result = subprocess.run(
-            [sys.executable, str(script_path)],
+            [sys.executable, str(script_path), *(args or [])],
             check=False,
             cwd=str(PROJECT_ROOT),
         )
@@ -182,17 +211,65 @@ def run_tool_script(script_filename: str) -> int:
     return result.returncode
 
 
-def run_scons_build(target: BuildTarget, *, timeout: int | None = None) -> int:
-    """Build the GDExtension with SCons for the given target. Returns exit code."""
+# godot-cpp generates its bindings into ONE folder (godot-cpp/gen) with the
+# type sizes of the target's pointer width and float precision, and does not
+# regenerate them when only those change: a 64-bit build after a web (wasm32)
+# build compiled against 32-bit sizes and crashed Godot on load (StringName
+# size 4 instead of 8, in StringName::init_bindings). The key of the last
+# generation is kept here; a build that needs another one regenerates.
+BINDINGS_KEY_FILE = PROJECT_ROOT / "godot-cpp" / "gen" / ".godotpp_bindings_key"
+
+
+def bindings_key(platform: str, arch: str | None, precision: str = "single") -> str:
+    """'32-single' / '64-single' / ...: what the generated bindings depend on."""
+    if arch is None:
+        arch = "wasm32" if platform == "web" else "64-bit default"
+    bits = "32" if "32" in arch else "64"
+    return f"{bits}-{precision}"
+
+
+def bindings_need_regeneration(key: str) -> bool:
+    try:
+        return BINDINGS_KEY_FILE.read_text(encoding="utf-8").strip() != key
+    except OSError:
+        return True  # unknown generation: regenerating is always safe
+
+
+def host_platform() -> str:
+    """The godot-cpp platform name of this machine (linux, windows, macos)."""
+    if sys.platform.startswith("win"):
+        return "windows"
+    if sys.platform == "darwin":
+        return "macos"
+    return "linux"
+
+
+def run_scons_build(
+    target: BuildTarget,
+    *,
+    timeout: int | None = None,
+    platform: str | None = None,
+    arch: str | None = None,
+    threads: str | None = None,
+    debug_symbols: str | None = None,
+    lto: str | None = None,
+) -> int:
+    """Build the GDExtension with SCons. Returns the exit code.
+
+    With no overrides it builds for this machine with the settings of
+    tools/config.json (what build-debug / build-release do). The keyword
+    arguments override one setting for this build only (tools/build.py).
+    """
     godot_version = config.getGodotVersion()
-    debug_symbols = config.getDebugSymbols()
+    debug_symbols = debug_symbols or config.getDebugSymbols()
 
     # Only apply LTO for template_release builds.
     # Debug builds MUST use lto=none for fast compilation and debugging.
     if target == "template_debug":
         lto_mode = "none"
     else:
-        lto_mode = config.getLtoMode()
+        lto_mode = lto or config.getLtoMode()
+    cross = platform is not None and platform != host_platform()
 
     if not godot_version:
         print("Error: No Godot version set in config.json.")
@@ -208,6 +285,16 @@ def run_scons_build(target: BuildTarget, *, timeout: int | None = None) -> int:
         f"lto={lto_mode}",
         f"debug_symbols={debug_symbols}",
     ]
+    key = bindings_key(platform or host_platform(), arch)
+    if bindings_need_regeneration(key):
+        print(f"Regenerating the godot-cpp bindings for a {key} build (the last ones were for another target).")
+        scons_args.append("generate_bindings=yes")
+    if platform:
+        scons_args.append(f"platform={platform}")
+    if arch:
+        scons_args.append(f"arch={arch}")
+    if threads:
+        scons_args.append(f"threads={threads}")
 
     mode_label = "Debug" if target == "template_debug" else "Release"
 
@@ -225,11 +312,25 @@ def run_scons_build(target: BuildTarget, *, timeout: int | None = None) -> int:
     try:
         returncode, _, stderr = _stream_popen(scons_args, str(PROJECT_ROOT), timeout=timeout)
         if returncode == 0:
+            try:
+                BINDINGS_KEY_FILE.parent.mkdir(parents=True, exist_ok=True)
+                BINDINGS_KEY_FILE.write_text(key + "\n", encoding="utf-8")
+            except OSError as e:
+                print(f"Warning: could not record the bindings key: {e}", file=sys.stderr)
+        if returncode == 0 and not cross:
+            # The stamp says "the library the tests load is current": only a
+            # build for this machine is that library.
+            write_build_stamp(target)
+        if returncode == 0:
             print("\n" + "=" * 50)
             print(f"Compilation finished successfully ({mode_label} Build).")
             print(f"Target API: Godot {godot_version} | LTO: {lto_mode} | Debug Symbols: {debug_symbols}")
             print(f"A {mode_label.lower()} build was added to the bin/ folder.")
             print("The compile_commands.json file was also updated for IDE IntelliSense support.")
+            # Keep every extra project (a game, a demo) on this build too.
+            from tools.sync_project_folders import sync_extra_project_folders
+
+            sync_extra_project_folders()
         else:
             print("\n" + "=" * 50, file=sys.stderr)
             print(f"Compilation FAILED ({mode_label} Build):", file=sys.stderr)
@@ -245,14 +346,15 @@ def run_scons_build(target: BuildTarget, *, timeout: int | None = None) -> int:
         print("Try: python -m pip install scons", file=sys.stderr)
         pause("\nPress Enter to continue...")
         return 127
+    except subprocess.TimeoutExpired:
+        # Before SubprocessError: TimeoutExpired is a subclass of it.
+        print(f"Error: build timed out after {timeout}s (hung compiler?).", file=sys.stderr)
+        pause("\nPress Enter to continue...")
+        return 124
     except (subprocess.SubprocessError, OSError) as e:
         print(f"An unexpected execution error occurred: {e}", file=sys.stderr)
         pause("\nPress Enter to continue...")
         return 1
-    except subprocess.TimeoutExpired:
-        print(f"Error: build timed out after {timeout}s (hung compiler?).", file=sys.stderr)
-        pause("\nPress Enter to continue...")
-        return 124
 
     pause("\nPress Enter to continue...")
     return returncode
@@ -279,7 +381,7 @@ def run_scons_clean() -> int:
         else:
             print("\n" + "=" * 50, file=sys.stderr)
             print("SCons clean FAILED:", file=sys.stderr)
-            print(stderr.strip() or "Unknown error occurred.", file=sys.stderr)
+            print(stderr.strip() or "(the reason is in the output above)", file=sys.stderr)
     except FileNotFoundError:
         print(  # noqa: E501
             "Error: 'scons' command not found. Make sure SCons is installed and available in your PATH.",

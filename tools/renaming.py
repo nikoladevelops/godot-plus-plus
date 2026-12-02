@@ -1,4 +1,5 @@
 """Renames the plugin everywhere (root manifest, addons dir, entry symbol). Run: python tools/renaming.py"""
+
 from __future__ import annotations
 
 import sys
@@ -24,7 +25,7 @@ from tools.gdextension_file_helper import (
 from tools.paths import (
     PROJECT_ROOT,
     SRC_DIR,
-    _sanitize_plugin_name,
+    sanitize_plugin_name,
     get_gdextension_file_path,
     get_gdextension_file_path_for,
     get_godot_project_dir,
@@ -34,7 +35,7 @@ from tools.paths import (
 
 # Global state for rollback tracking
 renamed_paths = []  # tuples of (new_path, old_path)
-file_backups = {}   # path -> original content
+file_backups = {}  # path -> original content
 
 
 def sanitize_and_validate_filename(name: str) -> str | None:
@@ -44,7 +45,10 @@ def sanitize_and_validate_filename(name: str) -> str | None:
     if not cleaned or cleaned[0].isdigit():
         return None
     reserved_names = {
-        "CON", "PRN", "AUX", "NUL",
+        "CON",
+        "PRN",
+        "AUX",
+        "NUL",
         *(f"COM{i}" for i in range(1, 10)),
         *(f"LPT{i}" for i in range(1, 10)),
     }
@@ -148,8 +152,7 @@ def rollback_renames() -> None:
             rename_path(new_path, old_path, track=False)
         except OSError as e:
             print(  # noqa: E501
-                f"Warning: Could not rollback rename {new_path} -> {old_path}: {e}. "
-                "Check file permissions.",
+                f"Warning: Could not rollback rename {new_path} -> {old_path}: {e}. Check file permissions.",
                 file=sys.stderr,
             )
 
@@ -200,13 +203,7 @@ def edit_file_with_subs(path: str, subs: Sequence[tuple[str, str, int]]) -> None
 
 def edit_register_types(path: str, new_name: str) -> None:
     """Points the GDExtension entry symbol at the new plugin name."""
-    subs = [
-        (
-            r'(GDExtensionBool GDE_EXPORT )\w+(_init\s*\()',
-            r'\1' + new_name.lower() + r'\2',
-            re.IGNORECASE
-        )
-    ]
+    subs = [(r"(GDExtensionBool GDE_EXPORT )\w+(_init\s*\()", r"\1" + new_name.lower() + r"\2", re.IGNORECASE)]
     edit_file_with_subs(path, subs)
 
 
@@ -223,10 +220,7 @@ def edit_gdextension_contents(path: str, old_name: str, new_name: str) -> None:
 
     # Update entry symbol
     content = re.sub(
-        r'entry_symbol\s*=\s*"[^"]*_init"',
-        f'entry_symbol = "{new_name.lower()}_init"',
-        content,
-        flags=re.IGNORECASE
+        r'entry_symbol\s*=\s*"[^"]*_init"', f'entry_symbol = "{new_name.lower()}_init"', content, flags=re.IGNORECASE
     )
 
     # Update library file/path references containing the old plugin name
@@ -234,24 +228,24 @@ def edit_gdextension_contents(path: str, old_name: str, new_name: str) -> None:
     updated_lines = []
     in_target_section = False
 
-    lib_pattern = re.compile(rf'lib{re.escape(old_name)}\.', flags=re.IGNORECASE)
-    path_pattern = re.compile(rf'/{re.escape(old_name)}\.', flags=re.IGNORECASE)
-    dll_pattern = re.compile(rf'\b{re.escape(old_name)}\.', flags=re.IGNORECASE)
+    lib_pattern = re.compile(rf"lib{re.escape(old_name)}\.", flags=re.IGNORECASE)
+    path_pattern = re.compile(rf"/{re.escape(old_name)}\.", flags=re.IGNORECASE)
+    dll_pattern = re.compile(rf"\b{re.escape(old_name)}\.", flags=re.IGNORECASE)
 
     for line in lines:
         stripped = line.strip()
         # Tolerant header match (case, inner whitespace, trailing ;-comments),
-        # same as gdextension_file_helper._split_section_header.
-        from tools.gdextension_file_helper import _split_section_header
+        # same as gdextension_file_helper.split_section_header.
+        from tools.gdextension_file_helper import split_section_header
 
-        header = _split_section_header(stripped)
+        header = split_section_header(stripped)
         if header is not None:
             in_target_section = header in ("[libraries]", "[dependencies]", "[icons]")
 
         if in_target_section and not stripped.startswith(";"):
-            line = lib_pattern.sub(f'lib{new_name.lower()}.', line)
-            line = path_pattern.sub(f'/{new_name.lower()}.', line)
-            line = dll_pattern.sub(f'{new_name.lower()}.', line)
+            line = lib_pattern.sub(f"lib{new_name.lower()}.", line)
+            line = path_pattern.sub(f"/{new_name.lower()}.", line)
+            line = dll_pattern.sub(f"{new_name.lower()}.", line)
 
         updated_lines.append(line)
 
@@ -264,7 +258,7 @@ def update_plugin_name(new_name: str) -> None:
     # Sanitized resolution (single source of truth in paths.py): a hand-edited
     # config ("My Plugin!") lives on disk under the fallback, so raw string
     # building would look for files that never existed.
-    old_sanitized = _sanitize_plugin_name(old_raw)
+    old_sanitized = sanitize_plugin_name(old_raw)
     new_name_lower = new_name.lower()
 
     if old_sanitized == new_name_lower:
@@ -288,14 +282,10 @@ def update_plugin_name(new_name: str) -> None:
         _addon_missing = False
     if _addon_missing:
         print(
-            f"Note: project addon dir not found ({old_plugin_dir}), "
-            "continuing with root rename + re-sync.",
+            f"Note: project addon dir not found ({old_plugin_dir}), continuing with root rename + re-sync.",
             file=sys.stderr,
         )
-    verify_paths_exist([
-        str(root_old_gdextension),
-        str(register_types_path)
-    ])
+    verify_paths_exist([str(root_old_gdextension), str(register_types_path)])
 
     try:
         # Purge stale/locked manifest files from the target test project first
@@ -368,13 +358,17 @@ if __name__ == "__main__":
     print("Warning: Ensure your target test project is closed before running this script.")
     print("\n")
 
-    _raw_name = safe_input("Please enter your new plugin name or 'q' to quit: ")
+    # `python setup.py rename <name>` (scripts, agents) or the prompt (menu).
+    _raw_name = sys.argv[1] if len(sys.argv) > 1 else safe_input("Please enter your new plugin name or 'q' to quit: ")
+    if _raw_name is not None and _raw_name.strip().startswith("-"):
+        print(f"'{_raw_name.strip()}' is an option, not a plugin name: python setup.py rename <new_name>")
+        sys.exit(2)
     if _raw_name is None:
         print("\nCancelled (no input).")
         sys.exit(0)
     new_plugin_name = _raw_name.strip()
 
-    if new_plugin_name.lower() == 'q':
+    if new_plugin_name.lower() == "q":
         print("Quitting...")
         sys.exit(0)
 

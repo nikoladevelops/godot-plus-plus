@@ -1,4 +1,5 @@
 """Switches the editor between debug/release binaries. Run: python tools/toggle_editor_target.py"""
+
 from __future__ import annotations
 
 import sys
@@ -41,7 +42,9 @@ def display_info_and_recommendations() -> None:
     print("  2. 'release': Switch before distributing your plugin or when working on")
     print("     performance-heavy editor tools (e.g., procedural generation, heavy math).")
 
-    print("\nYou can basically force the godot editor to use the release build (fully optimized) if you are dealing with editor tools.")  # noqa: E501
+    print(
+        "\nYou can basically force the godot editor to use the release build (fully optimized) if you are dealing with editor tools."  # noqa: E501
+    )
     print("-" * 75 + "\n")
 
 
@@ -56,7 +59,9 @@ def toggle_editor_target() -> None:
     manifest_path = get_gdextension_file_path()
 
     print(f"Target Manifest: {manifest_path.name}")
-    print(f"Current Editor Target: {'DEBUG (template_debug)' if current_mode == 'debug' else 'RELEASE (template_release)'}\n")  # noqa: E501
+    print(
+        f"Current Editor Target: {'DEBUG (template_debug)' if current_mode == 'debug' else 'RELEASE (template_release)'}\n"  # noqa: E501
+    )
 
     print("Options:")
     print("  [1] Set Editor to DEBUG mode (template_debug)")

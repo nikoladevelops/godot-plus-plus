@@ -1,4 +1,5 @@
 """Regenerates build profiles from the active Godot API. Run: python tools/edit_build_profile.py"""
+
 from __future__ import annotations
 
 import sys
@@ -174,9 +175,9 @@ def find_used_classes(api_path: Path) -> set[str]:
 
     def pascal_to_snake(name: str) -> str:
         """Node2D -> node_2d style helper for header matching."""
-        s1 = re.sub(r'(.)([A-Z][a-z]+)', r'\1_\2', name)
-        s2 = re.sub(r'([a-z0-9])([A-Z])', r'\1_\2', s1)
-        snake = s2.lower().replace('2_d', '2d').replace('3_d', '3d')
+        s1 = re.sub(r"(.)([A-Z][a-z]+)", r"\1_\2", name)
+        s2 = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", s1)
+        snake = s2.lower().replace("2_d", "2d").replace("3_d", "3d")
         return snake
 
     for cls in api.get("classes", []):
@@ -184,7 +185,7 @@ def find_used_classes(api_path: Path) -> set[str]:
         snake = pascal_to_snake(name)
         filename_to_class[snake] = name
         filename_to_class[name.lower()] = name
-        if name in ['OS', 'ClassDB', 'Engine', 'ProjectSettings', 'Input', 'String', 'Variant']:
+        if name in ["OS", "ClassDB", "Engine", "ProjectSettings", "Input", "String", "Variant"]:
             filename_to_class[name.lower()] = name
 
     # Pre-compile regex matchers for performance
@@ -196,7 +197,7 @@ def find_used_classes(api_path: Path) -> set[str]:
         for root, _, files in os.walk(dir_path):
             for file in files:
                 # Case-insensitive: Windows returns .CPP/.H names verbatim.
-                if not file.lower().endswith(('.cpp', '.h', '.hpp')):
+                if not file.lower().endswith((".cpp", ".h", ".hpp")):
                     continue
                 path = Path(root) / file
                 try:
@@ -209,7 +210,7 @@ def find_used_classes(api_path: Path) -> set[str]:
 
                 # Fast check for include directives
                 for line in content.splitlines():
-                    if line.strip().startswith('#include'):
+                    if line.strip().startswith("#include"):
                         match = include_regex.search(line)
                         if match:
                             filename = match.group(3)
@@ -222,7 +223,7 @@ def find_used_classes(api_path: Path) -> set[str]:
                     if class_name in content:
                         used.add(class_name)
 
-    critical_classes = {'OS', 'ClassDB', 'Engine', 'ProjectSettings', 'Input', 'String', 'Variant'}
+    critical_classes = {"OS", "ClassDB", "Engine", "ProjectSettings", "Input", "String", "Variant"}
     used.update(critical_classes & valid_classes)
     return used
 
@@ -276,7 +277,9 @@ def edit_custom_profile(profile_path: Path, api_path: Path) -> None:
                 "type": "feature_profile",
                 "enabled_classes": all_needed,
             }
-            print(f"\nCustom Profile generated: {len(all_needed)} classes enabled (including inheritance dependencies).")  # noqa: E501
+            print(
+                f"\nCustom Profile generated: {len(all_needed)} classes enabled (including inheritance dependencies)."
+            )  # noqa: E501
     else:
         profile = {
             "_": (
@@ -332,7 +335,6 @@ def edit_build_profile() -> None:
     print("  Whenever you switch your Godot target version, ALWAYS update/regenerate your build")
     print("  profiles! Godot frequently adds new classes or removes deprecated ones between releases.")
     print("-" * 75 + "\n")
-
 
     try:
         BUILD_PROFILES_DIR.mkdir(parents=True, exist_ok=True)

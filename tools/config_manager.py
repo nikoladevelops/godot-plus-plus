@@ -1,7 +1,9 @@
 """Reads/writes tools/config.json. Run: imported by every tool, never directly."""
+
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 from typing import TypedDict, cast
@@ -15,12 +17,14 @@ if str(Path(__file__).resolve().parent) not in sys.path:
 
 class SavedPathEntry(TypedDict):
     """Typed entry for a saved Godot path."""
+
     path: str
     version: str
 
 
 class PluginConfigData(TypedDict, total=False):
     """Typed structure for config.json contents."""
+
     pluginName: str
     godotVersion: str
     godotActivePath: str
@@ -32,6 +36,7 @@ class PluginConfigData(TypedDict, total=False):
     reloadable: bool
     editorTargetMode: str
     debugSymbols: str
+    extraProjectFolders: list[str]
 
 
 def _get_config_path() -> Path:
@@ -47,8 +52,10 @@ class _PluginConfig:
         self.config_path: Path = config_path if config_path is not None else _get_config_path()
 
         # Use cast for empty list so Pyright knows it is list[SavedPathEntry] not list[Unknown]
-        # NOTE: defaults match shipped tools/config.json (2d profile, empty project
-        # folder meaning test_project via paths.get_godot_project_dir()).
+        # NOTE: defaults match shipped tools/config.json (no build profile = the
+        # whole Godot API, so no class is ever "missing"; hot reload off: a
+        # GDExtension hot reload at a fresh project's first editor launch
+        # corrupted the heap; empty project folder = test_project).
         self.data: PluginConfigData = {
             "pluginName": "plugin_name",
             "godotVersion": "4.7",
@@ -56,11 +63,12 @@ class _PluginConfig:
             "savedGodotPaths": cast(list[SavedPathEntry], []),
             "godotProjectFolder": "",
             "ltoMode": "none",
-            "selectedBuildProfile": "2d_build_profile.json",
-            "extensionApiPath": "godot-cpp/gdextension/extension_api.json",
-            "reloadable": True,
+            "selectedBuildProfile": "none",
+            "extensionApiPath": "godot-cpp/gdextension/extension_api-4-7.json",
+            "reloadable": False,
             "editorTargetMode": "debug",
             "debugSymbols": "no",
+            "extraProjectFolders": cast(list[str], []),
         }
 
         if self.config_path.exists():
@@ -94,9 +102,7 @@ class _PluginConfig:
         try:
             self.config_path.parent.mkdir(parents=True, exist_ok=True)
             # Tmp file per process, so menu + SCons never share one.
-            import os as _os_save
-
-            tmp_path = self.config_path.with_name(self.config_path.name + f".{_os_save.getpid()}.tmp")
+            tmp_path = self.config_path.with_name(self.config_path.name + f".{os.getpid()}.tmp")
             with open(tmp_path, "w", encoding="utf-8") as f:
                 json.dump(self.data, f, indent=2)
                 f.write("\n")
@@ -105,7 +111,7 @@ class _PluginConfig:
             print(f"Error: could not save config.json: {e}", file=sys.stderr)
         finally:
             try:
-                leftover = self.config_path.with_name(self.config_path.name + f".{_os_save.getpid()}.tmp")
+                leftover = self.config_path.with_name(self.config_path.name + f".{os.getpid()}.tmp")
                 if leftover.exists():
                     leftover.unlink()
             except (OSError, NameError):
@@ -141,7 +147,7 @@ class _PluginConfig:
         val: object = self.data.get("pluginName", "plugin_name")
         return str(val) if isinstance(val, str) and val else "plugin_name"
 
-    def setPluginName(self, new_name: str) -> None:
+    def setPluginName(self, new_name: object) -> None:
         """Saves the plugin name. Must be lowercase letters, digits, underscore."""
         import re as _re
 
@@ -209,7 +215,7 @@ class _PluginConfig:
     def getReloadable(self) -> bool:
         """True when Godot hot-reloads the binary without an editor restart."""
         self.reload()
-        val: object = self.data.get("reloadable", True)
+        val: object = self.data.get("reloadable", False)
         # Explicit parse: string "false" must NOT be truthy (bool("false") is True).
         if isinstance(val, bool):
             return val
@@ -318,12 +324,14 @@ class _PluginConfig:
         norm_a, norm_b = _os6.path.normcase(a), _os6.path.normcase(b)
         if norm_a == norm_b:
             return True
+
         # Windows-absolute paths compared on a POSIX host: normcase is identity
         # there, but C:\\Godot and c:\\godot are the same file on Windows.
         def _is_win(p: str) -> bool:
             return bool(_re6.match(r"^[a-zA-Z]:[\\/]", p)) or p.startswith("\\\\")
 
         if _is_win(a) and _is_win(b):
+
             def _norm(p: str) -> str:
                 return p.replace("\\", "/").casefold()
 
@@ -373,6 +381,25 @@ class _PluginConfig:
 
         self._save_config()
 
+    def getExtraProjectFolders(self) -> list[str]:
+        """Extra Godot projects (a game, a demo) that get the built addon copied
+        after every successful build (tools/sync_project_folders.py)."""
+        self.reload()
+        raw: object = self.data.get("extraProjectFolders", [])
+        if not isinstance(raw, list):
+            return []
+        return [str(f).strip() for f in cast(list[object], raw) if str(f).strip()]
+
+    def setExtraProjectFolders(self, folders: list[str]) -> None:
+        """Saves the extra project folders (order kept, duplicates dropped)."""
+        unique: list[str] = []
+        for folder in folders:
+            cleaned = str(folder).strip()
+            if cleaned and cleaned not in unique:
+                unique.append(cleaned)
+        self.data["extraProjectFolders"] = unique
+        self._save_config()
+
     def getDebugSymbols(self) -> str:
         """'yes' keeps debugger info in the binary, 'no' strips it."""
         self.reload()
@@ -380,7 +407,7 @@ class _PluginConfig:
         mode = str(val).strip().lower() if isinstance(val, str) else "no"
         return mode if mode in ("yes", "no") else "no"
 
-    def setDebugSymbols(self, mode: str) -> None:
+    def setDebugSymbols(self, mode: object) -> None:
         """Saves yes/no. Accepts y/n/true/false/1/0 as well."""
         cleaned = str(mode).strip().lower() if isinstance(mode, str) else "no"
         # Accept y/n/true/false/1/0 aliases, store canonical yes/no.

@@ -92,7 +92,7 @@ jobs:
       target_types: ${{ steps.set-matrix.outputs.target_types }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Read plugin name from config.json
         id: get-name
@@ -112,7 +112,7 @@ jobs:
       actions: write
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
       - name: Clear all caches
         if: ${{ github.event.inputs.clear_all_cache == 'true' }}
         run: |
@@ -153,7 +153,7 @@ jobs:
     runs-on: ${{ matrix.target.os }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           submodules: true
 
@@ -170,12 +170,26 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y gcc-multilib g++-multilib
 
+      # Web: the extension must be built with the Emscripten of Godot's own web
+      # export templates (it is a side module of Godot's main module). The
+      # version comes from tools/build.py (EMSCRIPTEN_FOR_GODOT) for the Godot
+      # version in tools/config.json, the same table `python setup.py build-web` checks.
+      - name: Emscripten version for the target Godot
+        id: emver
+        if: ${{ matrix.target.platform == 'web' }}
+        shell: bash
+        run: |
+          v=$(python3 -c "from tools.build import required_emscripten; from tools.config_manager import config; print(required_emscripten(config.getGodotVersion()) or '')")
+          if [ -z "$v" ]; then echo "::error::No Emscripten version known for this Godot version: add it to EMSCRIPTEN_FOR_GODOT in tools/build.py"; exit 1; fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "Emscripten $v"
+
       - name: Setup godot-cpp (Non-Windows)
         if: ${{ matrix.target.platform != 'windows' }}
         uses: ./godot-cpp/.github/actions/setup-godot-cpp
         with:
           platform: ${{ matrix.target.platform }}
-          em-version: 3.1.62
+          em-version: ${{ steps.emver.outputs.version || '4.0.11' }}
 
       - name: Setup MSVC Environment (Windows)
         if: ${{ matrix.target.platform == 'windows' }}
@@ -185,7 +199,7 @@ jobs:
 
       - name: Setup Python (Windows)
         if: ${{ matrix.target.platform == 'windows' }}
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: '3.x'
 
@@ -293,7 +307,7 @@ jobs:
         run: Get-ChildItem bin -Recurse -Include *.exp,*.lib,*.pdb -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
 
       - name: Upload Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: ${{ steps.set-build-name.outputs.build_name }}
           path: ${{ github.workspace }}/bin
@@ -306,12 +320,12 @@ jobs:
       PLUGIN_NAME: ${{ needs.init-config.outputs.plugin_name }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           submodules: true
 
       - name: Download all artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           path: artifacts
 
@@ -383,7 +397,7 @@ jobs:
           zip -r "${{ env.PLUGIN_NAME }}.zip" addons
 
       - name: Upload final artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: "finished_unzip_me"
           path: "${{ env.PLUGIN_NAME }}.zip"

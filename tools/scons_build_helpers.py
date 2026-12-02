@@ -1,4 +1,5 @@
 """Shared SCons bits (sources, profile, lib filename). Run: imported by SConstruct."""
+
 from __future__ import annotations
 
 import sys
@@ -69,8 +70,7 @@ def setup_build_environment(env: Any, opts: Any) -> None:
         profile_path = BUILD_PROFILES_DIR / profile_name
         if not profile_path.is_file():
             raise FileNotFoundError(
-                f"Selected build profile not found: {profile_path}. "
-                f"Choose one via setup.py > Select Build Profile."
+                f"Selected build profile not found: {profile_path}. Choose one via setup.py > Select Build Profile."
             )
         env["build_profile"] = str(profile_path)
         print(f"Selected build profile: {profile_name}\n")
@@ -78,19 +78,40 @@ def setup_build_environment(env: Any, opts: Any) -> None:
         print("No selected build profile\n")
 
     opts.Update(env)
+    _hide_static_libstdcpp_symbols(env)
+
+
+def _hide_static_libstdcpp_symbols(env: Any) -> None:
+    """Linux GCC: never export the statically linked libstdc++.
+
+    godot-cpp links libstdc++ into the library (use_static_cpp). Exported, its
+    GNU unique symbols (`std::string::_Rep::_S_empty_rep_storage`, shown by
+    `readelf --dyn-syms` as `<OS specific>: 10`) win the lookup under the
+    OFFICIAL Godot binary (it bundles libstdc++ without exporting it): glibc
+    then marks the library NODELETE, dlclose keeps it, its statics outlive
+    Godot's StringName table and every exit reports Orphan StringName leaks.
+    A distro Godot linked to the shared libstdc++ hides it. (Found in
+    BlastBullets2D; CI checks it with readelf.)
+    """
+    from SCons.Script import ARGUMENTS
+
+    platform = ARGUMENTS.get("platform", ARGUMENTS.get("p", ""))
+    use_llvm = str(ARGUMENTS.get("use_llvm", "no")).lower() in ("yes", "true", "1")
+    if sys.platform.startswith("linux") and platform in ("", "linux") and not use_llvm:
+        env.Append(LINKFLAGS=["-Wl,--exclude-libs,ALL"])
 
 
 def get_library_filename(env: Any, libname: str, precision: str) -> str:
     """Computes standard library suffix and filename conventions based on platform/target."""
     try:
-        platform = env['platform']
-        target = env['target']
+        platform = env["platform"]
+        target = env["target"]
     except KeyError as e:
         raise ValueError(f"SCons environment is missing required key {e}. Did godot-cpp SConstruct load?") from e
-    arch_suffix = f".{env['arch']}" if env.get('arch') and env['arch'] != 'universal' else ''
+    arch_suffix = f".{env['arch']}" if env.get("arch") and env["arch"] != "universal" else ""
     # Default 'yes' matches godot-cpp BoolVariable threads default True; only Web uses suffix.
-    threads_val = str(env.get('threads', 'yes')).strip().lower()
-    threads_suffix = '.threads' if platform == 'web' and threads_val in ('yes', 'true', '1', 'on') else ''
+    threads_val = str(env.get("threads", "yes")).strip().lower()
+    threads_suffix = ".threads" if platform == "web" and threads_val in ("yes", "true", "1", "on") else ""
 
     suffix = f".{platform}.{target}{arch_suffix}{threads_suffix}.{precision}"
     return f"{env.subst('$SHLIBPREFIX')}{libname}{suffix}{env.subst('$SHLIBSUFFIX')}"

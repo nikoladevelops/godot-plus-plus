@@ -1,4 +1,5 @@
 """Edits the .gdextension manifest (targets, reloadable, icons). Run: imported by tools."""
+
 from __future__ import annotations
 
 import sys
@@ -100,7 +101,7 @@ def purge_old_project_gdextension(old_name: str) -> None:
             print(f"Warning: Could not remove locked file {ext_file.name}: {e}")
 
 
-def _split_section_header(stripped: str) -> str | None:
+def split_section_header(stripped: str) -> str | None:
     """Normalize a section header for comparison, or None if not a header.
 
     Tolerant of trailing `;` comments, inner whitespace (`[ libraries ]`),
@@ -109,7 +110,7 @@ def _split_section_header(stripped: str) -> str | None:
     """
     if not (stripped.startswith("[") and "]" in stripped):
         return None
-    inner = stripped[1:stripped.index("]")].strip().lower()
+    inner = stripped[1 : stripped.index("]")].strip().lower()
     if not inner or any(c in inner for c in "[]"):
         return None
     return f"[{inner}]"
@@ -143,7 +144,7 @@ def set_editor_target_mode(mode: str, file_path: Path | None = None, sync: bool 
     for line in lines:
         stripped = line.strip()
 
-        header = _split_section_header(stripped)
+        header = split_section_header(stripped)
         if header is not None:
             current_section = header
             updated_lines.append(line)
@@ -195,7 +196,7 @@ def _replace_or_insert_config_key(content: str, key: str, new_line: str, pattern
     # Insert under [configuration] header (tolerant: case, inner whitespace,
     # trailing comments). Falls back to prepending a fresh section.
     for i, line in enumerate(out):
-        if _split_section_header(line.strip()) == "[configuration]":
+        if split_section_header(line.strip()) == "[configuration]":
             out.insert(i + 1, new_line)
             return "\n".join(out) + "\n"
     return "[configuration]\n" + new_line + "\n\n" + "\n".join(out) + "\n"
@@ -234,9 +235,7 @@ def get_target_gdextension_path(custom_path: Path | None = None) -> Path:
     return custom_path if custom_path is not None else get_gdextension_file_path()
 
 
-def set_compatibility_minimum(
-    min_version: str, file_path: Path | None = None
-) -> None:
+def set_compatibility_minimum(min_version: str, file_path: Path | None = None) -> None:
     """
     Updates or inserts the `compatibility_minimum` key under [configuration]
     in the .gdextension manifest. Defaults to paths.get_gdextension_file_path().
@@ -296,7 +295,7 @@ def update_section_in_gdextension(
     for line in lines:
         stripped = line.strip()
         # Header detection: case-insensitive, whitespace- and comment-tolerant.
-        header = _split_section_header(stripped)
+        header = split_section_header(stripped)
         if header is not None:
             if header == target_header_norm:
                 inside_target_section = True
@@ -309,9 +308,7 @@ def update_section_in_gdextension(
 
     clean_content = "\n".join(new_lines).rstrip()
 
-    section_entries = [
-        f'{key} = "{value}"' for key, value in sorted(key_value_pairs.items())
-    ]
+    section_entries = [f'{key} = "{value}"' for key, value in sorted(key_value_pairs.items())]
     new_section_block = f"\n\n[{section_name}]\n" + "\n".join(section_entries) + "\n"
 
     final_content = clean_content + new_section_block
@@ -319,9 +316,7 @@ def update_section_in_gdextension(
     sync_gdextension_to_target_project()
 
 
-def update_icons_in_gdextension(
-    icon_mappings: dict[str, str], file_path: Path | None = None
-) -> None:
+def update_icons_in_gdextension(icon_mappings: dict[str, str], file_path: Path | None = None) -> None:
     """
     Helper shortcut specifically for updating the [icons] section in a .gdextension file.
     """

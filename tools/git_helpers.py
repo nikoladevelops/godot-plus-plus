@@ -1,4 +1,5 @@
 """Git helpers for the godot-cpp submodule. Run: imported by tools."""
+
 from __future__ import annotations
 
 import sys

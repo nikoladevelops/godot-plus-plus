@@ -1,4 +1,5 @@
 """Picks the Godot editor binary (validate, save, auto-detect). Run: python tools/select_godot_path.py"""
+
 from __future__ import annotations
 
 import sys
@@ -221,12 +222,13 @@ def sync_and_validate_saved_paths() -> None:
         if _is_foreign_os_path(path_str):
             continue
 
+        path_obj: Path | None = None
         try:
             path_obj = Path(os.path.expandvars(os.path.expanduser(path_str)))
             exists = path_obj.exists()
         except OSError:
             exists = False
-        if not exists:
+        if not exists or path_obj is None:
             config.removeSavedGodotPath(path_str)
             continue
 
@@ -285,32 +287,38 @@ def auto_detect_godot_paths() -> list[tuple[Path, str]]:
         sys_drive = os.environ.get("SystemDrive", "C:") or "C:"
         prog_files = os.environ.get("ProgramFiles", f"{sys_drive}/Program Files")
         prog_files_x86 = os.environ.get("ProgramFiles(x86)", f"{sys_drive}/Program Files (x86)")
-        search_dirs.extend([
-            Path(f"{prog_files}"),
-            Path(f"{prog_files_x86}"),
-            Path(f"{sys_drive}/Godot"),
-            Path(local_app) if local_app else Path.home() / "AppData" / "Local",
-            Path(f"{prog_files_x86}/Steam/steamapps/common"),
-            Path(f"{prog_files}/Steam/steamapps/common"),
-        ])
+        search_dirs.extend(
+            [
+                Path(f"{prog_files}"),
+                Path(f"{prog_files_x86}"),
+                Path(f"{sys_drive}/Godot"),
+                Path(local_app) if local_app else Path.home() / "AppData" / "Local",
+                Path(f"{prog_files_x86}/Steam/steamapps/common"),
+                Path(f"{prog_files}/Steam/steamapps/common"),
+            ]
+        )
     elif system == "Darwin":
-        search_dirs.extend([
-            Path("/Applications"),
-            home / "Applications",
-            home / "Library/Application Support/Steam/steamapps/common",
-        ])
+        search_dirs.extend(
+            [
+                Path("/Applications"),
+                home / "Applications",
+                home / "Library/Application Support/Steam/steamapps/common",
+            ]
+        )
     else:
-        search_dirs.extend([
-            Path("/usr/bin"),
-            Path("/usr/local/bin"),
-            home / ".local/bin",
-            Path("/opt"),
-            Path("/snap/bin"),
-            Path("/var/lib/flatpak/exports/bin"),
-            home / ".local/share/flatpak/exports/bin",
-            home / ".local/share/Steam/steamapps/common",
-            home / ".steam/steam/steamapps/common",
-        ])
+        search_dirs.extend(
+            [
+                Path("/usr/bin"),
+                Path("/usr/local/bin"),
+                home / ".local/bin",
+                Path("/opt"),
+                Path("/snap/bin"),
+                Path("/var/lib/flatpak/exports/bin"),
+                home / ".local/share/flatpak/exports/bin",
+                home / ".local/share/Steam/steamapps/common",
+                home / ".steam/steam/steamapps/common",
+            ]
+        )
 
     user_folders = [
         home / "Desktop",
@@ -571,9 +579,22 @@ def select_godot_path() -> None:
             _ = safe_input("Press Enter to continue...")
 
 
+def _refresh_debugger_link() -> None:
+    """Keep .godot-bin/ (the editor debug configurations' Godot) on the selection."""
+    if not config.getGodotActivePath():
+        return
+    from tools.link_godot import link_godot
+
+    target, how = link_godot(config.getGodotActivePath())
+    if target is not None:
+        print(f"Editor debuggers now start this Godot ({target.name}, {how}).")
+
+
 if __name__ == "__main__":
     try:
         select_godot_path()
     except KeyboardInterrupt:
         print("\nOperation cancelled.")
-        sys.exit(0)
+    finally:
+        # Every way out (q is a sys.exit) keeps the debuggers on the selection.
+        _refresh_debugger_link()

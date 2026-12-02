@@ -5,8 +5,13 @@
 # Ignore the releases folder
 releases/
 
-# Ignore any 'addons' folder anywhere in the repository recursively
+# Ignore any 'addons' folder anywhere in the repository recursively...
 addons/
+# ...except the vendored GUT test framework (the test runner needs it in a
+# fresh clone). The built plugin binaries stay ignored.
+!test_project/addons/
+test_project/addons/*
+!test_project/addons/gut/
 
 # Ignore the top-level bin folder
 /bin/
@@ -25,6 +30,19 @@ compile_commands.json
 
 # Ignore inner license files (could be added when testing full_plugin_compilation zip)
 test_project/**/LICENSE*
+# ...but GUT's MIT license ships with GUT (its notice must stay with the code).
+!test_project/addons/gut/LICENSE.md
+
+# Test runs (tools/run_tests.py --report, sanitizer objects, probes)
+test_project/test_results/
+# Exports (python setup.py export-web)
+test_project/export/
+
+# The selected Godot, linked for the editor debug configurations (python setup.py link-godot)
+.godot-bin/
+
+# Backups of files python setup.py update-template replaced
+.template_backup/
 
 # Binaries
 *.o
@@ -69,6 +87,8 @@ test_project/**/LICENSE*
 .vscode/*
 !.vscode/extensions.json
 !.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
 
 # macOS Finder
 .DS_Store
@@ -167,3 +187,6 @@ nbdist/
 *.orig
 *.old
 *.log
+
+# Claude Code: personal settings stay local; .claude/skills/ is shared
+.claude/settings.local.json

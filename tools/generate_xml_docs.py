@@ -1,4 +1,5 @@
 """Generates editor XML docs via Godot --doctool. Run: python tools/generate_xml_docs.py"""
+
 from __future__ import annotations
 
 import sys
@@ -13,7 +14,7 @@ if str(Path(__file__).resolve().parent) not in sys.path:
 import subprocess
 
 from tools.config_manager import config
-from tools.file_utils import quote_cmd, safe_input
+from tools.file_utils import is_non_interactive, quote_cmd, safe_input
 from tools.paths import DOCS_SOURCE_DIR, PROJECT_ROOT, get_godot_project_dir
 from tools.scons_helpers import clear_screen
 
@@ -42,6 +43,8 @@ def display_warning() -> None:
     print(f"\nTarget Godot Project Directory: {project_dir}")
     print(f"{'!' * 80}")
 
+    if is_non_interactive():
+        return  # CI / scripts / agents: the instructions above are the log
     choice = safe_input("\nPress Enter to continue, or type 'q' to cancel: ")
     if choice is None:
         print("\nCancelled (no input).")
@@ -173,7 +176,12 @@ def main() -> None:
     clear_screen()
     print_header()
 
-    godot_executable = config.getGodotActivePath()
+    # Same lookup as the test tools: the configured path, else $GODOT_BIN
+    # (CI, agents), else `godot` on PATH.
+    import os as _os
+    import shutil as _shutil
+
+    godot_executable = config.getGodotActivePath() or _os.environ.get("GODOT_BIN", "") or (_shutil.which("godot") or "")
     project_dir = get_godot_project_dir()
 
     if not godot_executable:

@@ -1,4 +1,5 @@
 """Compiles the debug (editor) build. Run: python tools/compile_debug_build.py"""
+
 from __future__ import annotations
 
 import sys
