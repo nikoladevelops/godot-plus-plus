@@ -91,37 +91,37 @@ def _remove_path_best_effort(path: Path) -> None:
         pass
 
 
-def _assemble_macos_framework(target_nodes: Any, source_nodes: Any, env: Any) -> None:
+def _assemble_macos_framework(target: Any, source: Any, env: Any) -> None:
     """Assemble macOS .framework from temp SharedLibrary without shell commands."""
     _ = env
-    src = Path(str(source_nodes[0].abspath))
-    dst = Path(str(target_nodes[0].abspath))
+    src = Path(str(source[0].abspath))
+    dst = Path(str(target[0].abspath))
     dst.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(str(src), str(dst))
     # Remove intermediate temp dylib next to bin/macos/ (best-effort, may be locked on Windows).
     _remove_path_best_effort(src)
 
 
-def _assemble_ios_framework_binary(target_nodes: Any, source_nodes: Any, env: Any) -> None:
+def _assemble_ios_framework_binary(target: Any, source: Any, env: Any) -> None:
     """Copy temp dylib into temp .framework folder (pre-xcframework step)."""
     _ = env
-    src = Path(str(source_nodes[0].abspath))
-    dst = Path(str(target_nodes[0].abspath))
+    src = Path(str(source[0].abspath))
+    dst = Path(str(target[0].abspath))
     dst.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(str(src), str(dst))
     # Remove intermediate temp dylib like macOS does, so bin/ios/ doesn't ship strays.
     _remove_path_best_effort(src)
 
 
-def _create_xcframework(target_nodes: Any, source_nodes: Any, env: Any) -> None:
+def _create_xcframework(target: Any, source: Any, env: Any) -> None:
     """Run xcodebuild -create-xcframework without shell (handles spaces in paths)."""
     _ = env
-    _ = source_nodes
+    _ = source
     # SCons passes target as Node list; resolve absolute paths.
-    output = Path(str(target_nodes[0].abspath))
+    output = Path(str(target[0].abspath))
     # The temp framework dir is the parent of the framework binary target.
     # We recover it from the source node (temp_framework binary inside temp_fw_dir).
-    framework_binary = Path(str(source_nodes[0].abspath)) if source_nodes else None
+    framework_binary = Path(str(source[0].abspath)) if source else None
     if framework_binary is None:
         raise RuntimeError("xcframework step missing source framework binary.")
     temp_fw_dir = framework_binary.parent

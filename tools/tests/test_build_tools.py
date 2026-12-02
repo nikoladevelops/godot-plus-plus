@@ -3,6 +3,7 @@ Linux binary portability parsing, godot-cpp release choice, API choice."""
 
 from __future__ import annotations
 
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -77,3 +78,32 @@ class EasySetupTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AppleActionsTest(unittest.TestCase):
+    """SCons calls every action function with the keywords target=, source= and env=
+    (a parameter named otherwise broke every macOS build in CI)."""
+
+    def test_every_scons_action_accepts_scons_keywords(self) -> None:
+        import inspect
+        from functools import partial
+
+        from tools import apple_helpers
+
+        source = inspect.getsource(apple_helpers)
+        used = re.findall(r"env\.Command\(\s*[^,]+,\s*[^,]+,\s*(_\w+)", source)
+        used += re.findall(r"partial\((_\w+)", source)
+        self.assertEqual(
+            sorted(set(used)),
+            [
+                "_assemble_ios_framework_binary",
+                "_assemble_macos_framework",
+                "_create_xcframework",
+                "_write_plist_with_content",
+            ],
+        )
+        for name in sorted(set(used)):
+            action = getattr(apple_helpers, name)
+            if name == "_write_plist_with_content":
+                action = partial(action, content="x")
+            inspect.signature(action).bind(target=[], source=[], env=None)
