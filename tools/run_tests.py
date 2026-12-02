@@ -85,6 +85,20 @@ LEAK_PATTERNS = [
     re.compile(r"resources? still in use at exit", re.I),
     re.compile(r"Orphan StringName", re.I),
 ]
+
+
+def leak_patterns(platform: str = sys.platform, env: dict[str, str] | None = None) -> list[re.Pattern[str]]:
+    """LEAK_PATTERNS, minus the Orphan StringName lines on macOS. macOS often keeps a
+    dlclose()d library loaded, so godot-cpp's cached class names (Mesh, Tween, ...:
+    "static: 0, total: 2") outlive Godot's StringName cleanup even for an empty test.
+    Objects, RIDs and resources are still checked (the leak canary leaks all three).
+    GODOTPP_STRICT_STRINGNAMES=1 checks them on macOS too."""
+    strict = (env if env is not None else os.environ).get("GODOTPP_STRICT_STRINGNAMES", "") not in ("", "0")
+    if platform != "darwin" or strict:
+        return LEAK_PATTERNS
+    return [p for p in LEAK_PATTERNS if "StringName" not in p.pattern]
+
+
 SCRIPT_ERROR_PATTERNS = [
     re.compile(r"SCRIPT ERROR"),
     re.compile(r"Parse Error"),
@@ -330,7 +344,7 @@ def run_file(godot: str, test: str, timeout: int, check_leaks: bool, fixed_fps: 
     leaks = []
     if check_leaks:
         for line in output.splitlines():
-            if any(p.search(line) for p in LEAK_PATTERNS):
+            if any(p.search(line) for p in leak_patterns()):
                 leaks.append(line.strip())
     script_errors = [ln.strip() for ln in output.splitlines() if any(p.search(ln) for p in SCRIPT_ERROR_PATTERNS)]
 

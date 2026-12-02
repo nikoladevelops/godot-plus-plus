@@ -398,7 +398,8 @@ func test_negative_damage_is_refused_and_keeps_the_old_value() -> void:
 - **Leaks:** every test file runs with `--verbose`; Godot's exit report
   (`ObjectDB instances leaked`, `Leaked instance:`, `RID ... leaked`,
   `resources still in use`, `Orphan StringName`) makes the file red. The leak
-  canary proves the detector works (`python setup.py self-test`).
+  canary proves the detector works (`python setup.py self-test`). On macOS, `Orphan StringName`
+  lines are not counted (§11).
 - **Retention** (memory that grows without leaking at exit): count
   `Performance.get_monitor(Performance.OBJECT_COUNT)` over repeated identical
   cycles in a test; a count that keeps growing is the bug.
@@ -475,6 +476,7 @@ C++ in headless Firefox.
 | From 4.8 the macOS editor ships per architecture, no universal zip | `.github/scripts/install_godot.py` handles both |
 | GUT must match Godot: 9.7 needs 4.7+, 9.6 for 4.6, 9.5 for 4.5 | the self-test's pass canary catches a GUT that does not load |
 | A typed `Node *` bound parameter receives a dangling pointer for a freed node (direct GDScript call) | §5.3 |
+| On macOS every test file prints `Orphan StringName: <engine class> (static: 0, total: 2)` at exit, even an empty test: macOS often keeps a `dlclose()`d library loaded, so godot-cpp's cached class names outlive Godot's cleanup (godot-cpp#1848 shows the same lines) | the runner ignores those lines on macOS only (`leak_patterns`); objects, RIDs and resources are still leak-checked; `GODOTPP_STRICT_STRINGNAMES=1` checks them anyway |
 
 ## 12. Rules for automated bug hunters
 

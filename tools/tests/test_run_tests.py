@@ -112,3 +112,25 @@ class ChangedOnlyTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MacStringNameTest(unittest.TestCase):
+    LINE = "Orphan StringName: Mesh (static: 0, total: 2)"
+
+    def leaks(self, platform: str, env: dict[str, str]) -> bool:
+        return any(p.search(self.LINE) for p in run_tests.leak_patterns(platform, env))
+
+    def test_only_macos_skips_orphan_stringnames_and_strict_mode_restores_them(self) -> None:
+        self.assertTrue(self.leaks("linux", {}))
+        self.assertTrue(self.leaks("win32", {}))
+        self.assertFalse(self.leaks("darwin", {}))
+        self.assertTrue(self.leaks("darwin", {"GODOTPP_STRICT_STRINGNAMES": "1"}))
+
+    def test_real_leaks_stay_red_on_macos(self) -> None:
+        for line in (
+            "WARNING: ObjectDB instances leaked at exit (run with --verbose for details).",
+            "Leaked instance: Node2D:123",
+            "ERROR: 1 RID allocations of type 'N10GodotArea2DE' were leaked at exit.",
+            "ERROR: 1 resources still in use at exit.",
+        ):
+            self.assertTrue(any(p.search(line) for p in run_tests.leak_patterns("darwin", {})), line)
