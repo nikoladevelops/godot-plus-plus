@@ -187,8 +187,22 @@ def newest_mtime(root: str, exts: tuple[str, ...]) -> float:
 BUILD_STAMP = os.path.join(ADDON_BIN_DIR, ".build_stamp")
 
 
+def newest_library_mtime(root: str) -> float:
+    """The newest built library: .so / .dll / .dylib files, and on macOS and iOS the
+    binary inside a .framework folder (named like the folder, without .framework;
+    an .xcframework holds .framework folders, so it is found the same way)."""
+    newest = newest_mtime(root, (".so", ".dll", ".dylib"))
+    for dirpath, _, files in os.walk(root):
+        base = os.path.basename(dirpath)
+        if base.endswith(".framework"):
+            binary = base[: -len(".framework")]  # Apple names a framework's binary after the framework
+            if binary in files:
+                newest = max(newest, os.path.getmtime(os.path.join(dirpath, binary)))
+    return newest
+
+
 def stale_binary_reason() -> str | None:
-    built = newest_mtime(ADDON_BIN_DIR, (".so", ".dll", ".dylib"))
+    built = newest_library_mtime(ADDON_BIN_DIR)
     if built == 0.0:
         return f"no compiled extension found in {os.path.relpath(ADDON_BIN_DIR, REPO_ROOT)} (build: python setup.py build-debug; the build installs into the configured Godot project folder: keep it test_project, or add test_project as an extra project folder)"  # noqa: E501
     # The build tools stamp every SUCCESSFUL build: a source newer than the

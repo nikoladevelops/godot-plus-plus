@@ -134,3 +134,24 @@ class MacStringNameTest(unittest.TestCase):
             "ERROR: 1 resources still in use at exit.",
         ):
             self.assertTrue(any(p.search(line) for p in run_tests.leak_patterns("darwin", {})), line)
+
+
+class LibraryFindTest(unittest.TestCase):
+    def test_a_macos_framework_binary_counts_as_a_built_library(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            framework = Path(tmp, "macos", "libplugin_name.macos.template_debug.single.framework")
+            framework.mkdir(parents=True)
+            (framework / "Info.plist").write_text("<plist/>", encoding="utf-8")
+            self.assertEqual(run_tests.newest_library_mtime(tmp), 0.0, "a plist alone is no library")
+            (framework / "libplugin_name.macos.template_debug.single").write_bytes(b"\xcf\xfa\xed\xfe")
+            self.assertGreater(run_tests.newest_library_mtime(tmp), 0.0)
+
+    def test_so_dll_and_dylib_count_and_other_files_do_not(self) -> None:
+        for name in ("lib.so", "lib.dll", "lib.dylib"):
+            with tempfile.TemporaryDirectory() as tmp:
+                Path(tmp, name).write_bytes(b"x")
+                self.assertGreater(run_tests.newest_library_mtime(tmp), 0.0, name)
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, ".build_stamp").write_text("x", encoding="utf-8")
+            Path(tmp, "README").write_text("x", encoding="utf-8")
+            self.assertEqual(run_tests.newest_library_mtime(tmp), 0.0)
