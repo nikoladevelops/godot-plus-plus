@@ -26,7 +26,7 @@ def make_sdk(home: Path, *ndks: str, where: tuple[str, ...] = ("Android", "Sdk")
 def make_emsdk(home: Path, version: str) -> Path:
     emsdk = home / "emsdk"
     (emsdk / "upstream" / "emscripten").mkdir(parents=True)
-    (emsdk / "upstream" / "emscripten" / "emscripten-version.txt").write_text(f'"{version}"\n')
+    (emsdk / "upstream" / "emscripten" / "emscripten-version.txt").write_text(f'"{version}"\n', encoding="utf-8")
     return emsdk
 
 
@@ -74,12 +74,18 @@ class AndroidTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             sdk = make_sdk(Path(tmp), NDK or "x")
             env: dict[str, str] = {}
-            with mock.patch.object(Path, "home", return_value=Path(tmp)):
+            with (
+                mock.patch.object(Path, "home", return_value=Path(tmp)),
+                mock.patch.object(build.pf, "system", return_value="Linux"),
+            ):  # the Linux default folder, on every OS the tests run on
                 done = build.use_found_sdks("android", env)
             self.assertEqual(env["ANDROID_HOME"], str(sdk))
             self.assertEqual(len(done), 1)
             env2 = {"ANDROID_HOME": "/mine"}
-            with mock.patch.object(Path, "home", return_value=Path(tmp)):
+            with (
+                mock.patch.object(Path, "home", return_value=Path(tmp)),
+                mock.patch.object(build.pf, "system", return_value="Linux"),
+            ):  # the Linux default folder, on every OS the tests run on
                 self.assertEqual(build.use_found_sdks("android", env2), [])
             self.assertEqual(env2["ANDROID_HOME"], "/mine", "a set variable is never replaced")
 
@@ -193,11 +199,11 @@ class LinkNamesTest(unittest.TestCase):
     def test_both_names_point_at_godot_so_one_config_fits_every_os(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             godot = Path(tmp, "Godot")
-            godot.write_text("binary")
+            godot.write_text("binary", encoding="utf-8")
             with mock.patch.object(link_godot, "LINK_DIR", Path(tmp, ".godot-bin")):
                 link_godot.link_godot(str(godot))
                 for name in ("godot", "godot.exe"):
-                    self.assertEqual(Path(tmp, ".godot-bin", name).read_text(), "binary", name)
+                    self.assertEqual(Path(tmp, ".godot-bin", name).read_text(encoding="utf-8"), "binary", name)
 
 
 if __name__ == "__main__":

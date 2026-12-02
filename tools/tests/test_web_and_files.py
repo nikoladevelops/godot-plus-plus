@@ -19,7 +19,7 @@ from tools.gdextension_file_helper import set_reloadable
 class ServeWebTest(unittest.TestCase):
     def test_every_response_is_cross_origin_isolated_and_wasm_typed(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            Path(tmp, "index.html").write_text("<html></html>")
+            Path(tmp, "index.html").write_text("<html></html>", encoding="utf-8")
             Path(tmp, "index.wasm").write_bytes(b"\0asm")
             server = serve_web.make_server(Path(tmp), port=0)
             thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -76,11 +76,11 @@ class ConfigTest(unittest.TestCase):
             cfg = _PluginConfig(path)
             cfg.setExtraProjectFolders(["../game", " ", "../game", "/abs/demo"])
             self.assertEqual(_PluginConfig(path).getExtraProjectFolders(), ["../game", "/abs/demo"])
-            path.write_text(json.dumps({"extraProjectFolders": "not a list"}))
+            path.write_text(json.dumps({"extraProjectFolders": "not a list"}), encoding="utf-8")
             self.assertEqual(_PluginConfig(path).getExtraProjectFolders(), [])
 
     def test_shipped_config_matches_the_defaults(self) -> None:
-        shipped = json.loads((Path(__file__).resolve().parents[1] / "config.json").read_text())
+        shipped = json.loads((Path(__file__).resolve().parents[1] / "config.json").read_text(encoding="utf-8"))
         self.assertIs(shipped["reloadable"], False)
         self.assertEqual(shipped["selectedBuildProfile"], "none")
         self.assertEqual(shipped["godotActivePath"], "", "no personal path in the template")
@@ -91,10 +91,11 @@ class ReloadableTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             manifest = Path(tmp) / "x.gdextension"
             manifest.write_text(
-                '[configuration]\nentry_symbol = "x_init"\n; reloadable = true\nreloadable = true\n\n[libraries]\n'
+                '[configuration]\nentry_symbol = "x_init"\n; reloadable = true\nreloadable = true\n\n[libraries]\n',
+                encoding="utf-8",
             )
             set_reloadable(False, manifest)
-            text = manifest.read_text()
+            text = manifest.read_text(encoding="utf-8")
             self.assertIn("\nreloadable = false\n", text)
             self.assertIn("; reloadable = true", text, "commented examples are left alone")
             self.assertEqual(text.count("reloadable = false"), 1)
@@ -102,7 +103,7 @@ class ReloadableTest(unittest.TestCase):
     def test_the_template_manifest_ships_without_hot_reload(self) -> None:
         root = Path(__file__).resolve().parents[2]
         for manifest in root.glob("*.gdextension"):
-            self.assertIn("reloadable = false", manifest.read_text(), manifest.name)
+            self.assertIn("reloadable = false", manifest.read_text(encoding="utf-8"), manifest.name)
 
 
 class IconCleanupTest(unittest.TestCase):
@@ -111,14 +112,14 @@ class IconCleanupTest(unittest.TestCase):
             dest, imported = Path(tmp, "icons"), Path(tmp, "imported")
             dest.mkdir()
             imported.mkdir()
-            (dest / "OldIcon.svg").write_text("<svg/>")
+            (dest / "OldIcon.svg").write_text("<svg/>", encoding="utf-8")
             for name in (
                 "OldIcon.svg-1a2b.ctex",
                 "MyIcon.svg-3c4d.ctex",
                 "MyIcon.svg-3c4d.md5",
                 "player.svg-9f9f.ctex",
             ):
-                (imported / name).write_text("x")
+                (imported / name).write_text("x", encoding="utf-8")
             update_icons.clean_destination_directory(dest, imported, {"MyIcon.svg"})
             self.assertEqual(
                 sorted(p.name for p in imported.iterdir()), ["player.svg-9f9f.ctex"], "the game's SVG stays"
@@ -131,10 +132,10 @@ class SyncFoldersTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp, "main", "addons", "myplugin")
             (source / "bin").mkdir(parents=True)
-            (source / "bin" / "lib.so").write_text("lib")
+            (source / "bin" / "lib.so").write_text("lib", encoding="utf-8")
             game = Path(tmp, "game")
             game.mkdir()
-            (game / "project.godot").write_text("")
+            (game / "project.godot").write_text("", encoding="utf-8")
             not_godot = Path(tmp, "docs")
             not_godot.mkdir()
             folders = [str(game), str(not_godot), str(Path(tmp, "missing"))]
@@ -153,11 +154,11 @@ class LinkGodotTest(unittest.TestCase):
     def test_link_points_at_the_selected_godot_and_is_replaced(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             godot = Path(tmp, "Godot_v4.7")
-            godot.write_text("binary")
+            godot.write_text("binary", encoding="utf-8")
             with mock.patch.object(link_godot, "LINK_DIR", Path(tmp, ".godot-bin")):
                 target, how = link_godot.link_godot(str(godot))
                 assert target is not None
-                self.assertEqual(target.read_text(), "binary", how)
+                self.assertEqual(target.read_text(encoding="utf-8"), "binary", how)
                 target2, _ = link_godot.link_godot(str(godot))  # twice: replaced, never an error
                 self.assertEqual(target2, target)
                 missing, why = link_godot.link_godot(str(Path(tmp, "nope")))

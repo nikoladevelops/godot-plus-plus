@@ -58,7 +58,7 @@ class MenuSandbox:
         shutil.copytree(ROOT / "godot-cpp" / "gdextension", cpp / "gdextension")
         (cpp / "tools").mkdir()
         shutil.copy2(ROOT / "godot-cpp" / "tools" / "android.py", cpp / "tools" / "android.py")
-        (cpp / "SConstruct").write_text("# sandbox\n")
+        (cpp / "SConstruct").write_text("# sandbox\n", encoding="utf-8")
         shipped = json.loads((ROOT / "tools" / "config.json").read_text(encoding="utf-8"))
         (self.root / "tools" / "config.json").write_text(json.dumps(shipped, indent=2) + "\n", encoding="utf-8")
         self.fake_scons = self.tmp / "fake_scons.py"
@@ -181,17 +181,17 @@ class MenuTest(unittest.TestCase):
         self.assertEqual(cfg["godotVersion"], "4.6")
         self.assertTrue(str(cfg["extensionApiPath"]).endswith("extension_api-4-6.json"))
         self.assertTrue((self.box.root / str(cfg["extensionApiPath"])).is_file())
-        self.assertIn('compatibility_minimum = "4.6"', manifest.read_text())
+        self.assertIn('compatibility_minimum = "4.6"', manifest.read_text(encoding="utf-8"))
         self.box.menu("1", "1", "1", "", "q", "q")
         cfg = self.box.config()
         self.assertEqual(cfg["godotVersion"], "4.7")
         self.assertEqual(cfg["extensionApiPath"], self.shipped["extensionApiPath"])
-        self.assertIn('compatibility_minimum = "4.7"', manifest.read_text())
+        self.assertIn('compatibility_minimum = "4.7"', manifest.read_text(encoding="utf-8"))
 
     def test_project_folder_external_then_back_to_test_project(self) -> None:
         external = self.box.tmp / "my game"
         external.mkdir()
-        (external / "project.godot").write_text("config_version=5\n")
+        (external / "project.godot").write_text("config_version=5\n", encoding="utf-8")
         self.box.menu("1", "4", "p", str(external), "", "q", "q")
         self.assertEqual(Path(str(self.box.config()["godotProjectFolder"])), external.resolve())
         self.box.menu("1", "4", "1", "", "q", "q")
@@ -208,13 +208,17 @@ class MenuTest(unittest.TestCase):
     @unittest.skipIf(os.name == "nt", "the fake Godot is a shell script")
     def test_godot_path_added_validated_and_linked_for_debuggers(self) -> None:
         godot = self.box.tmp / "Godot_v4.6.3"
-        godot.write_text(FAKE_GODOT)
+        godot.write_text(FAKE_GODOT, encoding="utf-8")
         godot.chmod(0o755)
         out = self.box.menu("1", "2", "p", str(godot), "", "q", "q", "q")
         self.assertIn("does not match target version '4.7'", out, "a version mismatch is pointed out")
         cfg = self.box.config()
-        self.assertEqual(cfg["godotActivePath"], str(godot))
-        self.assertEqual(cfg["savedGodotPaths"], [{"path": str(godot), "version": "4.6.3.stable.official.abc123"}])
+        # The tool stores the resolved path (macOS: /var is a link to /private/var).
+        self.assertEqual(Path(str(cfg["godotActivePath"])).resolve(), godot.resolve())
+        saved = cfg["savedGodotPaths"]
+        assert isinstance(saved, list)
+        self.assertEqual([Path(e["path"]).resolve() for e in saved], [godot.resolve()])
+        self.assertEqual([e["version"] for e in saved], ["4.6.3.stable.official.abc123"])
         for name in ("godot", "godot.exe"):
             self.assertEqual((self.box.root / ".godot-bin" / name).resolve(), godot.resolve(), name)
         self.box.menu("1", "2", "r", "1", "", "q", "q", "q")
@@ -237,10 +241,10 @@ class MenuTest(unittest.TestCase):
         manifest = self.box.root / "plugin_name.gdextension"
         self.box.menu("4", "1", "1", "", "q", "q")
         self.assertIs(self.box.config()["reloadable"], True)
-        self.assertIn("reloadable = true", manifest.read_text())
+        self.assertIn("reloadable = true", manifest.read_text(encoding="utf-8"))
         self.box.menu("4", "1", "2", "", "q", "q")
         self.assertIs(self.box.config()["reloadable"], False)
-        self.assertIn("reloadable = false", manifest.read_text())
+        self.assertIn("reloadable = false", manifest.read_text(encoding="utf-8"))
 
     def test_export_without_a_build_explains_and_exports_with_one(self) -> None:
         out = self.box.menu("4", "2", "", "", "q", "q")

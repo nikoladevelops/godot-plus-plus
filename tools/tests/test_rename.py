@@ -25,10 +25,10 @@ def copy_template(dest: Path) -> None:
     addon = dest / "test_project" / "addons" / "plugin_name"
     addon.mkdir(parents=True)
     shutil.copy2(ROOT / "plugin_name.gdextension", addon / "plugin_name.gdextension")
-    (dest / "test_project" / "project.godot").write_text("config_version=5\n")
-    config = json.loads((ROOT / "tools/config.json").read_text())
+    (dest / "test_project" / "project.godot").write_text("config_version=5\n", encoding="utf-8")
+    config = json.loads((ROOT / "tools/config.json").read_text(encoding="utf-8"))
     config.update(pluginName="plugin_name", godotProjectFolder="")
-    (dest / "tools" / "config.json").write_text(json.dumps(config, indent=2))
+    (dest / "tools" / "config.json").write_text(json.dumps(config, indent=2), encoding="utf-8")
 
 
 class RenameTest(unittest.TestCase):
@@ -54,12 +54,14 @@ class RenameTest(unittest.TestCase):
         manifest = self.root / "my_shiny_plugin.gdextension"
         self.assertTrue(manifest.exists(), "root manifest renamed (lowercase)")
         self.assertFalse((self.root / "plugin_name.gdextension").exists())
-        self.assertIn('entry_symbol = "my_shiny_plugin_init"', manifest.read_text())
-        self.assertIn("reloadable = false", manifest.read_text(), "the rename keeps hot reload off")
-        self.assertIn("my_shiny_plugin_init(", (self.root / "src/register_types.cpp").read_text())
+        self.assertIn('entry_symbol = "my_shiny_plugin_init"', manifest.read_text(encoding="utf-8"))
+        self.assertIn("reloadable = false", manifest.read_text(encoding="utf-8"), "the rename keeps hot reload off")
+        self.assertIn("my_shiny_plugin_init(", (self.root / "src/register_types.cpp").read_text(encoding="utf-8"))
         self.assertTrue((self.root / "test_project/addons/my_shiny_plugin/my_shiny_plugin.gdextension").exists())
         self.assertFalse((self.root / "test_project/addons/plugin_name").exists(), "the old addon folder is gone")
-        self.assertEqual(json.loads((self.root / "tools/config.json").read_text())["pluginName"], "my_shiny_plugin")
+        self.assertEqual(
+            json.loads((self.root / "tools/config.json").read_text(encoding="utf-8"))["pluginName"], "my_shiny_plugin"
+        )
 
     def test_names_are_sanitized_never_escaping_the_project(self) -> None:
         r = self.rename("../Bad Name!")
@@ -69,12 +71,12 @@ class RenameTest(unittest.TestCase):
         self.assertFalse((self.root.parent / "bad_name.gdextension").exists(), "no path traversal")
 
     def test_unusable_names_change_nothing(self) -> None:
-        before = (self.root / "src/register_types.cpp").read_text()
+        before = (self.root / "src/register_types.cpp").read_text(encoding="utf-8")
         for bad in ("9starts_with_digit", "CON", "!!!"):
             r = self.rename(bad)
             self.assertNotEqual(r.returncode, 0, f"'{bad}' was accepted: {r.stdout}")
             self.assertTrue((self.root / "plugin_name.gdextension").exists(), bad)
-            self.assertEqual((self.root / "src/register_types.cpp").read_text(), before, bad)
+            self.assertEqual((self.root / "src/register_types.cpp").read_text(encoding="utf-8"), before, bad)
 
 
 if __name__ == "__main__":

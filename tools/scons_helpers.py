@@ -48,7 +48,10 @@ def _resolve_scons_command() -> list[str]:
     if override:
         import shlex
 
-        return shlex.split(override, posix=os.name != "nt")
+        if os.name != "nt":
+            return shlex.split(override)
+        # Windows paths keep their backslashes (non-POSIX split), quotes are dropped.
+        return [part.strip('"') for part in shlex.split(override, posix=False)]
     scons_exe = shutil.which("scons")
     if scons_exe:
         # Windows pip creates scons.bat/.cmd which needs a shell, so use -m instead.

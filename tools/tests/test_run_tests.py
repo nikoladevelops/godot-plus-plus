@@ -37,7 +37,7 @@ class JunitTest(unittest.TestCase):
     def parse(self, text: str) -> tuple[int, int, list[tuple[str, str]]] | None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp, "r.xml")
-            path.write_text(text)
+            path.write_text(text, encoding="utf-8")
             return run_tests.parse_junit(str(path))
 
     def test_counts_and_joins_parameterized_failures(self) -> None:

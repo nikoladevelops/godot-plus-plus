@@ -15,9 +15,10 @@ class SanitizerReportsTest(unittest.TestCase):
     def test_ubsan_reports_are_deduplicated_by_location(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             Path(tmp, "log.1").write_text(
-                "src/a.cpp:12:5: runtime error: signed integer overflow\n    #0 0x1 in f() src/a.cpp:12\n"
+                "src/a.cpp:12:5: runtime error: signed integer overflow\n    #0 0x1 in f() src/a.cpp:12\n",
+                encoding="utf-8",
             )
-            Path(tmp, "log.2").write_text("src/a.cpp:12:5: runtime error: signed integer overflow\n")
+            Path(tmp, "log.2").write_text("src/a.cpp:12:5: runtime error: signed integer overflow\n", encoding="utf-8")
             reports = run_sanitizer_tests.collect_reports("undefined", tmp)
         self.assertEqual(list(reports), ["src/a.cpp:12: signed integer overflow"])
 
@@ -26,14 +27,15 @@ class SanitizerReportsTest(unittest.TestCase):
             Path(tmp, "log.7").write_text(
                 "==7==ERROR: AddressSanitizer: heap-use-after-free on address 0x1\n"
                 "    #0 0x1 in godot::Object::get() godot-cpp/x.cpp:1\n"
-                "    #1 0x2 in ItemData::print_node_name() src/item_data.cpp:40\n"
+                "    #1 0x2 in ItemData::print_node_name() src/item_data.cpp:40\n",
+                encoding="utf-8",
             )
             reports = run_sanitizer_tests.collect_reports("address", tmp)
         self.assertEqual(list(reports), ["heap-use-after-free at ItemData::print_node_name() src/item_data.cpp:40"])
 
     def test_clean_logs_report_nothing(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            Path(tmp, "log.1").write_text("all fine\n")
+            Path(tmp, "log.1").write_text("all fine\n", encoding="utf-8")
             self.assertEqual(run_sanitizer_tests.collect_reports("address", tmp), {})
 
 
@@ -78,11 +80,11 @@ class LintTest(unittest.TestCase):
             project = Path(tmp)
             tests = project / "tests"
             tests.mkdir()
-            (tests / "test_x.gd").write_text(suite)
-            (tests / "README.md").write_text("- `test_x.gd` — x\n" if listed else "")
+            (tests / "test_x.gd").write_text(suite, encoding="utf-8")
+            (tests / "README.md").write_text("- `test_x.gd` — x\n" if listed else "", encoding="utf-8")
             gut = project / "addons" / "gut"
             gut.mkdir(parents=True)
-            (gut / "test.gd").write_text("func _fail(text):\n\tpass\nfunc _ready():\n\tpass\n")
+            (gut / "test.gd").write_text("func _fail(text):\n\tpass\nfunc _ready():\n\tpass\n", encoding="utf-8")
             with (
                 mock.patch.object(lint_tests, "PROJECT", str(project)),
                 mock.patch.object(lint_tests, "TESTS_DIR", str(tests)),

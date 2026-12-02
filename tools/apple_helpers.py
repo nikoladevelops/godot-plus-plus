@@ -145,13 +145,14 @@ def _create_xcframework(target_nodes: Any, source_nodes: Any, env: Any) -> None:
     _remove_path_best_effort(temp_fw_dir)
 
 
-def _write_plist_with_content(target_nodes: Any, source_nodes: Any, env: Any, content: str = "") -> None:
+def _write_plist_with_content(target: Any, source: Any, env: Any, content: str = "") -> None:
     """Top-level SCons action (picklable for -j parallel builds).
 
     Lambdas capturing plist_content break SCons parallel/cache pickling;
-    functools.partial() of this function does not.
+    functools.partial() of this function does not. SCons calls an action with the
+    keywords target=, source= and env=, so those names are part of the contract.
     """
-    write_info_plist(target_nodes, source_nodes, env, content)
+    write_info_plist(target, source, env, content)
 
 
 def build_apple_framework(

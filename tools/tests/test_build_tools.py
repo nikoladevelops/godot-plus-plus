@@ -23,9 +23,9 @@ class BindingsKeyTest(unittest.TestCase):
             key_file = Path(tmp) / "key"
             with mock.patch.object(scons_helpers, "BINDINGS_KEY_FILE", key_file):
                 self.assertTrue(scons_helpers.bindings_need_regeneration("64-single"), "no key yet")
-                key_file.write_text("32-single\n")
+                key_file.write_text("32-single\n", encoding="utf-8")
                 self.assertTrue(scons_helpers.bindings_need_regeneration("64-single"), "web bindings left behind")
-                key_file.write_text("64-single\n")
+                key_file.write_text("64-single\n", encoding="utf-8")
                 self.assertFalse(scons_helpers.bindings_need_regeneration("64-single"))
 
 

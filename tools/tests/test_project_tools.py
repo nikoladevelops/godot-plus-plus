@@ -138,15 +138,15 @@ class EditorConfigsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / ".run").mkdir()
-            (root / ".run" / "Old_ task.run.xml").write_text("<old/>")
-            (root / ".run" / "notes.txt").write_text("mine")
+            (root / ".run" / "Old_ task.run.xml").write_text("<old/>", encoding="utf-8")
+            (root / ".run" / "notes.txt").write_text("mine", encoding="utf-8")
             written = editor_configs.write_all(root)
             self.assertIn(".run/Old_ task.run.xml", written)
             self.assertFalse((root / ".run" / "Old_ task.run.xml").exists())
             self.assertTrue((root / ".run" / "notes.txt").exists(), "only generated .run.xml files are touched")
             self.assertEqual(editor_configs.write_all(root), [], "a second run changes nothing")
             self.assertEqual(editor_configs.stale_files(root), [])
-            (root / ".zed" / "tasks.json").write_text("[]")
+            (root / ".zed" / "tasks.json").write_text("[]", encoding="utf-8")
             self.assertEqual(editor_configs.stale_files(root), [".zed/tasks.json"])
 
 
@@ -169,7 +169,7 @@ class ProjectTasksTest(unittest.TestCase):
 
     def write(self, root: Path, data: object) -> None:
         (root / "tools").mkdir(exist_ok=True)
-        (root / "tools" / "editor_tasks.json").write_text(json.dumps(data))
+        (root / "tools" / "editor_tasks.json").write_text(json.dumps(data), encoding="utf-8")
 
     def test_every_editor_gets_the_projects_tasks(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -185,9 +185,13 @@ class ProjectTasksTest(unittest.TestCase):
             self.assertEqual(
                 zed["Build: Debug With Debug Symbols (for debugging)"]["env"]["GODOTPP_DEBUG_SYMBOLS"], "yes"
             )
-            rider = (root / ".run" / "Build_ Debug With Debug Symbols (for debugging).run.xml").read_text()
+            rider = (root / ".run" / "Build_ Debug With Debug Symbols (for debugging).run.xml").read_text(
+                encoding="utf-8"
+            )
             self.assertIn('<env name="GODOTPP_DEBUG_SYMBOLS" value="yes" />', rider)
-            self.assertIn('"$PY" tools/run_tests.py', (root / ".run" / "Test_ All Suites.run.xml").read_text())
+            self.assertIn(
+                '"$PY" tools/run_tests.py', (root / ".run" / "Test_ All Suites.run.xml").read_text(encoding="utf-8")
+            )
             self.assertEqual(len(list((root / ".run").glob("*.run.xml"))), 3 + len(editor_configs.LAUNCHES))
             self.assertEqual(editor_configs.stale_files(root), [])
 
@@ -241,7 +245,7 @@ class OwnedGlobTest(unittest.TestCase):
                 "other.py",
             ):
                 (root / rel).parent.mkdir(parents=True, exist_ok=True)
-                (root / rel).write_text("x")
+                (root / rel).write_text("x", encoding="utf-8")
             owned = update_template.owned_files(root, {"owned": ["tools/*", "deep/**"], "never": ["tools/config.json"]})
             self.assertEqual(owned, {"tools/a.py", "deep/x/y/z.txt"})
 
@@ -274,22 +278,23 @@ class ExportPresetFileTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(export_web, "PROJECT", Path(tmp)):
             cfg = Path(tmp, "export_presets.cfg")
             self.assertEqual(export_web.ensure_preset(threads=False), export_web.PRESET_NAME)
-            self.assertIn("[preset.0]", cfg.read_text())
+            self.assertIn("[preset.0]", cfg.read_text(encoding="utf-8"))
             self.assertEqual(export_web.ensure_preset(threads=False), export_web.PRESET_NAME, "found, not added twice")
-            self.assertEqual(cfg.read_text().count('platform="Web"'), 1)
+            self.assertEqual(cfg.read_text(encoding="utf-8").count('platform="Web"'), 1)
             # A project with its own Web preset (extensions off) keeps it, with a warning.
             cfg.write_text(
                 '[preset.0]\n\nname="Linux"\nplatform="Linux"\n\n[preset.1]\n\nname="My Web"\nplatform="Web"\n'
-                "\n[preset.1.options]\n\nvariant/extensions_support=false\n"
+                "\n[preset.1.options]\n\nvariant/extensions_support=false\n",
+                encoding="utf-8",
             )
             with mock.patch("builtins.print") as out:
                 self.assertEqual(export_web.ensure_preset(threads=False), "My Web")
             self.assertIn("GDExtension support OFF", " ".join(str(c) for c in out.call_args_list))
             # Only non-Web presets: a new one gets the next index.
-            cfg.write_text('[preset.0]\n\nname="Linux"\nplatform="Linux"\n')
+            cfg.write_text('[preset.0]\n\nname="Linux"\nplatform="Linux"\n', encoding="utf-8")
             export_web.ensure_preset(threads=True)
-            self.assertIn("[preset.1]", cfg.read_text())
-            self.assertIn("variant/thread_support=true", cfg.read_text())
+            self.assertIn("[preset.1]", cfg.read_text(encoding="utf-8"))
+            self.assertIn("variant/thread_support=true", cfg.read_text(encoding="utf-8"))
 
     def test_every_key_godot_reads_without_a_default_is_written(self) -> None:
         block = export_web.preset_block(0, False)
@@ -317,7 +322,7 @@ class SconsWrapperTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, tmp, True)
         key_file, stamp = tmp / "key", tmp / "stamp"
         if key_before is not None:
-            key_file.write_text(key_before + "\n")
+            key_file.write_text(key_before + "\n", encoding="utf-8")
         calls: list[list[str]] = []
 
         def fake_popen(args: list[str], cwd: str, timeout: int | None = None) -> tuple[int, str, str]:
@@ -338,7 +343,7 @@ class SconsWrapperTest(unittest.TestCase):
         args, key, stamp = self.run_build("64-single")
         self.assertNotIn("generate_bindings=yes", args)
         self.assertTrue(stamp.exists(), "a build for this machine is what the tests load")
-        self.assertEqual(key.read_text().strip(), "64-single")
+        self.assertEqual(key.read_text(encoding="utf-8").strip(), "64-single")
 
     def test_web_after_desktop_regenerates_and_never_stamps(self) -> None:
         args, key, stamp = self.run_build("64-single", platform="web", threads="no")
@@ -346,7 +351,7 @@ class SconsWrapperTest(unittest.TestCase):
         self.assertIn("platform=web", args)
         self.assertIn("threads=no", args)
         self.assertFalse(stamp.exists(), "a web library is not the one the tests load")
-        self.assertEqual(key.read_text().strip(), "32-single")
+        self.assertEqual(key.read_text(encoding="utf-8").strip(), "32-single")
 
     def test_desktop_after_web_regenerates(self) -> None:
         args, _, _ = self.run_build("32-single")

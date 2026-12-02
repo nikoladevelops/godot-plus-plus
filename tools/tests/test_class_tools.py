@@ -41,7 +41,7 @@ class ApiLookupTest(unittest.TestCase):
         self.assertEqual(missing, [])
         wrong: list[str] = []
         for name in ("Node", "Node2D", "Sprite2D", "AnimatedSprite2D", "Area2D", "Engine", "ResourceLoader", "Timer"):
-            text = re.sub(r"\s+", " ", (GEN / api_lookup.header_of(name)[19:-1]).read_text())
+            text = re.sub(r"\s+", " ", (GEN / api_lookup.header_of(name)[19:-1]).read_text(encoding="utf-8"))
             for m in API.classes[name].get("methods", []):
                 if m.get("is_virtual") or (name, m["name"]) == ("Node", "get_node"):
                     continue
@@ -51,7 +51,7 @@ class ApiLookupTest(unittest.TestCase):
                 if not re.search(pattern, text):
                     wrong.append(f"{name}.{m['name']}: {ret}")
         self.assertEqual(wrong, [])
-        node = (GEN / "node.hpp").read_text()
+        node = (GEN / "node.hpp").read_text(encoding="utf-8")
         self.assertIn("T *get_node(const NodePath &p_path) const", node, "the template form the lookup shows")
 
     def test_describe_filter_inherited_and_unknown(self) -> None:
@@ -100,33 +100,35 @@ class NewClassTest(unittest.TestCase):
 
     def test_a_resource_class_is_written_registered_and_listed(self) -> None:
         self.assertEqual(self.run_tool("Weapon", "--base", "Resource"), 0)
-        reg = (self.tmp / "src" / "register_types.cpp").read_text()
+        reg = (self.tmp / "src" / "register_types.cpp").read_text(encoding="utf-8")
         self.assertIn('#include "weapon.hpp"', reg)
         self.assertIn("\tGDREGISTER_CLASS(Weapon)\n", reg)
         includes = re.findall(r'^#include "[^"]+"', reg, flags=re.M)
         self.assertEqual(includes, sorted(includes), "clang-format's include order")
-        header = (self.tmp / "src" / "weapon.hpp").read_text()
+        header = (self.tmp / "src" / "weapon.hpp").read_text(encoding="utf-8")
         self.assertIn("#include <godot_cpp/classes/resource.hpp>", header)
         self.assertIn("GDCLASS(Weapon, Resource)", header)
         self.assertNotIn("_notification", header, "only Nodes get one")
-        test = (self.tmp / "test_project" / "tests" / "test_weapon.gd").read_text()
+        test = (self.tmp / "test_project" / "tests" / "test_weapon.gd").read_text(encoding="utf-8")
         self.assertTrue(test.startswith("extends ExtensionTest"))
         self.assertIn('"Weapon: speed must be a finite number >= 0, keeping the old value."', test)
-        self.assertIn("- `test_weapon.gd` — Weapon:", (self.tmp / "test_project/tests/README.md").read_text())
+        self.assertIn(
+            "- `test_weapon.gd` — Weapon:", (self.tmp / "test_project/tests/README.md").read_text(encoding="utf-8")
+        )
 
     def test_a_node_works_from_notification_and_its_test_adds_it_to_the_tree(self) -> None:
         self.assertEqual(self.run_tool("Turret", "--base", "Node2D"), 0)
-        self.assertIn("void _notification(int p_what);", (self.tmp / "src" / "turret.hpp").read_text())
-        self.assertIn("case NOTIFICATION_READY:", (self.tmp / "src" / "turret.cpp").read_text())
-        test = (self.tmp / "test_project" / "tests" / "test_turret.gd").read_text()
+        self.assertIn("void _notification(int p_what);", (self.tmp / "src" / "turret.hpp").read_text(encoding="utf-8"))
+        self.assertIn("case NOTIFICATION_READY:", (self.tmp / "src" / "turret.cpp").read_text(encoding="utf-8"))
+        test = (self.tmp / "test_project" / "tests" / "test_turret.gd").read_text(encoding="utf-8")
         self.assertIn("var it: Turret = add(Turret.new())", test, "a Node in a test is added (no orphan)")
         self.assertIn("func test_it_processes_once_in_the_tree", test)
 
     def test_remove_restores_every_file_exactly(self) -> None:
         self.run_tool("Weapon", "--base", "Resource")
         self.run_tool("Turret", "--base", "Node2D")
-        (self.tmp / "src" / "weapon.os").write_text("object")
-        (self.tmp / "test_project" / "tests" / "test_weapon.gd.uid").write_text("uid://x")
+        (self.tmp / "src" / "weapon.os").write_text("object", encoding="utf-8")
+        (self.tmp / "test_project" / "tests" / "test_weapon.gd.uid").write_text("uid://x", encoding="utf-8")
         self.assertEqual(self.run_tool("Turret", "--remove"), 0)
         self.assertEqual(self.run_tool("Weapon", "--remove"), 0)
         after = {p: p.read_bytes() for p in self.tmp.rglob("*") if p.is_file()}

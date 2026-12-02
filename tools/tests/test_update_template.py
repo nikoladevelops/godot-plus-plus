@@ -19,7 +19,7 @@ MANIFEST = {"owned": ["tools/*.py", "tools/template_manifest.json", "setup.py"],
 def write(root: Path, rel: str, text: str) -> None:
     path = root / rel
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text)
+    path.write_text(text, encoding="utf-8")
 
 
 @unittest.skipUnless(shutil.which("git"), "git is required")
@@ -66,16 +66,22 @@ class UpdateTemplateTest(unittest.TestCase):
         plan = update_template.make_plan(self.project, self.template)
         backup = update_template.apply_plan(plan, self.project, self.template)
         p = self.project
-        self.assertEqual((p / "setup.py").read_text(), "v2 setup\n")
-        self.assertEqual((p / "tools/a.py").read_text(), "v2 a\n")
-        self.assertEqual((p / "tools/b.py").read_text(), "v1 b + my change\n", "an edited file is never overwritten")
-        self.assertEqual((p / "tools/b.py.template-new").read_text(), "v2 b\n")
-        self.assertEqual((p / "tools/new.py").read_text(), "v2 new\n")
+        self.assertEqual((p / "setup.py").read_text(encoding="utf-8"), "v2 setup\n")
+        self.assertEqual((p / "tools/a.py").read_text(encoding="utf-8"), "v2 a\n")
+        self.assertEqual(
+            (p / "tools/b.py").read_text(encoding="utf-8"), "v1 b + my change\n", "an edited file is never overwritten"
+        )
+        self.assertEqual((p / "tools/b.py.template-new").read_text(encoding="utf-8"), "v2 b\n")
+        self.assertEqual((p / "tools/new.py").read_text(encoding="utf-8"), "v2 new\n")
         self.assertFalse((p / "tools/gone.py").exists())
-        self.assertEqual((p / "tools/config.json").read_text(), '{"mine": true}\n', "never-owned files untouched")
-        self.assertEqual((p / "src/plugin.cpp").read_text(), "my code\n")
-        self.assertEqual((backup / "setup.py").read_text(), "v1 setup\n", "replaced files are backed up")
-        self.assertEqual((backup / "tools/gone.py").read_text(), "v1 gone\n")
+        self.assertEqual(
+            (p / "tools/config.json").read_text(encoding="utf-8"), '{"mine": true}\n', "never-owned files untouched"
+        )
+        self.assertEqual((p / "src/plugin.cpp").read_text(encoding="utf-8"), "my code\n")
+        self.assertEqual(
+            (backup / "setup.py").read_text(encoding="utf-8"), "v1 setup\n", "replaced files are backed up"
+        )
+        self.assertEqual((backup / "tools/gone.py").read_text(encoding="utf-8"), "v1 gone\n")
 
     def test_an_updated_project_has_nothing_left_to_do(self) -> None:
         update_template.apply_plan(update_template.make_plan(self.project, self.template), self.project, self.template)

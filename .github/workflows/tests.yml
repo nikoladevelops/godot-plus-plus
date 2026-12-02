@@ -138,7 +138,8 @@ jobs:
         run: |
           bad=0
           for lib in test_project/addons/*/bin/linux/*.so; do
-            syms=$(readelf -W --dyn-syms "$lib" | grep -E " UNIQUE |<OS specific>: 10" | awk '{print $NF}' | c++filt)
+            # grep finds nothing in a clean library: its exit 1 must not fail the step (pipefail).
+            syms=$(readelf -W --dyn-syms "$lib" | { grep -E " UNIQUE |<OS specific>: 10" || true; } | awk '{print $NF}' | c++filt)
             if [ -n "$syms" ]; then echo "::error::$lib has GNU unique symbols:"; echo "$syms"; bad=1; fi
           done
           exit $bad
