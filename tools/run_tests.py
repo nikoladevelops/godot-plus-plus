@@ -455,10 +455,10 @@ def self_test(godot: str, timeout: int) -> int:
     ok = True
     green = run_file(godot, "tests_meta/test_pass_canary.gd", timeout, True)
     if green.status != "PASS":
-        print(
-            f"SELF-TEST BROKEN: the pass canary reported {green.status} (the harness cannot report green: "
-            f"{(green.script_errors or green.details or ['see --verbose'])[0]})"
-        )
+        reason = green.leaks or green.script_errors or [d[1] for d in green.details] or ["see --verbose"]
+        print(f"SELF-TEST BROKEN: the pass canary reported {green.status} (the harness cannot report green):")
+        for line in reason[:10]:
+            print(f"  {line}")
         ok = False
     strict = run_file(godot, "tests_meta/test_strict_helpers_canary.gd", timeout, True)
     if strict.status != "FAIL" or strict.failures != strict.tests or strict.tests < 7:

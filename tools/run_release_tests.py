@@ -86,7 +86,9 @@ def main() -> int:
         build_release()
     ext = "dll" if sys.platform == "win32" else "so"
     release = one_library("*template_release*." + ext)
-    if os.path.getmtime(release) < newest_source_mtime():
+    stamp = os.path.join(ADDON_BIN_DIR, ".build_stamp.template_release")  # written by every successful release build
+    built = max(os.path.getmtime(release), os.path.getmtime(stamp) if os.path.exists(stamp) else 0.0)
+    if built < newest_source_mtime():
         sys.exit("refusing to run: %s is older than src/ (build it, or drop --no-build)" % release)
     installed = one_library("*template_debug*." + ext)
 

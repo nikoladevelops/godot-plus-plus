@@ -33,10 +33,14 @@ def build_stamp_path() -> Path:
 
 
 def write_build_stamp(target: str) -> None:
+    """Also writes .build_stamp.<target>: a library SCons restores from its cache
+    keeps the cache's old file time, so the stamp, not the library, says when the
+    last successful build of that target happened."""
     stamp = build_stamp_path()
     try:
         stamp.parent.mkdir(parents=True, exist_ok=True)
         stamp.write_text(target + "\n", encoding="utf-8")
+        stamp.with_name(f"{stamp.name}.{target}").write_text(target + "\n", encoding="utf-8")
     except OSError as e:
         print(f"Warning: could not write the build stamp {stamp}: {e}", file=sys.stderr)
 

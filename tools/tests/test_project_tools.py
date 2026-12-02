@@ -343,6 +343,8 @@ class SconsWrapperTest(unittest.TestCase):
         args, key, stamp = self.run_build("64-single")
         self.assertNotIn("generate_bindings=yes", args)
         self.assertTrue(stamp.exists(), "a build for this machine is what the tests load")
+        target_stamp = stamp.with_name(stamp.name + ".template_debug")
+        self.assertTrue(target_stamp.exists(), "per target: a cache-restored library keeps an old file time")
         self.assertEqual(key.read_text(encoding="utf-8").strip(), "64-single")
 
     def test_web_after_desktop_regenerates_and_never_stamps(self) -> None:
