@@ -202,7 +202,7 @@ class _PluginConfig:
         self._save_config()
 
     def getExtensionApiPath(self) -> str:
-        """Relative API file, e.g. 'godot-cpp/gdextension/extension_api.json'."""
+        """Relative API file, e.g. 'godot-cpp/gdextension/extension_api-4-7.json'."""
         self.reload()
         val: object = self.data.get("extensionApiPath", "")
         return str(val) if isinstance(val, str) else ""

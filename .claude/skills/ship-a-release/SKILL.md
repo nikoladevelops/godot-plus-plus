@@ -14,7 +14,7 @@ description: Prepare and verify a release of this GDExtension (all gates, releas
    Platform Plugin" > Run workflow (works in private repositories too). Linux libraries
    built on this machine are NOT for shipping when `python setup.py check-binary` says
    NOT PORTABLE (optimized distributions such as CachyOS).
-6. Local zip of what is built here: `python setup.py export --yes` -> `releases/<name>.zip`
+6. Local zip of what is built here: `python setup.py export` -> `releases/<name>.zip`
    (always `reloadable = false`).
 7. Report: the gates, the versions tested (`.github/workflows/tests.yml` matrix), anything
    left open. Never push, tag or publish without the user's explicit request.

@@ -89,7 +89,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"docs: stopped at {script}.")
                 return 1
     missing = report_undocumented()
-    print(f"\n[3/5] Undocumented: {len(missing)}")
+    print(f"\n{'' if args.check else '[3/5] '}Undocumented: {len(missing)}")
     for item in missing:
         print("  " + item)
     if args.check:
