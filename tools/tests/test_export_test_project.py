@@ -5,6 +5,7 @@ from __future__ import annotations
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 import zipfile
 from pathlib import Path
 
@@ -116,6 +117,30 @@ class ExportTestProjectTest(unittest.TestCase):
         self.assertEqual(code, 0)
         with zipfile.ZipFile(self.out) as z:
             self.assertEqual(z.read("test_project/addons/plug/plug.gdextension"), b"packaged manifest\n")
+
+    def test_a_renamed_test_project_is_found_and_names_the_zip_folder(self) -> None:
+        demo = self.tmp / "my_demo"
+        self.project.rename(demo)
+        (self.tmp / "godot-cpp").mkdir()
+        (self.tmp / "godot-cpp" / "project.godot").write_bytes(b"")  # never a candidate
+        with mock.patch("tools.paths.get_godot_project_dir", return_value=Path("/nonexistent/user/path")):
+            self.assertEqual(etp.project_candidates(self.tmp), [demo.resolve()])
+        self.project = demo
+        problems, files = self.export(["tests/", "addons/gut/"])
+        self.assertEqual(problems, [])
+        self.assertTrue(files and all(n.startswith("my_demo/") for n in files), list(files)[:3])
+
+    def test_the_configured_project_wins_and_one_outside_the_repository_is_ignored(self) -> None:
+        other = self.tmp / "other"
+        (other).mkdir()
+        (other / "project.godot").write_bytes(b"")
+        with mock.patch("tools.paths.get_godot_project_dir", return_value=other):
+            self.assertEqual(etp.project_candidates(self.tmp)[0], other.resolve())
+        outside = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, outside)
+        (outside / "project.godot").write_bytes(b"")
+        with mock.patch("tools.paths.get_godot_project_dir", return_value=outside):
+            self.assertEqual(etp.project_candidates(self.tmp), [self.project.resolve(), other.resolve()])
 
     def test_the_same_inputs_give_the_same_bytes(self) -> None:
         self.export(["tests/"])
