@@ -219,7 +219,7 @@ jobs:
       - name: Setup SCons
         shell: bash
         run: |
-          python -m pip install scons==4.4.0
+          python -m pip install --upgrade scons
           scons --version
 
       # The MSVC developer environment (what msvc-dev-cmd does, without its Node 20
