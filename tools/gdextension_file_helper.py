@@ -12,7 +12,6 @@ if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import filecmp
-import os
 import re
 
 from tools.file_utils import atomic_write_text
@@ -31,15 +30,11 @@ def sync_gdextension_to_target_project() -> None:
         print(f"Warning: master .gdextension not found at {source_path}, skipping sync.", file=sys.stderr)
         return
 
-    # A CI runner has no target project: config.json may hold a developer's
-    # machine path there, and creating it fails the release job (Permission denied).
-    if os.environ.get("CI"):
-        print("Skipping target project synchronization (CI/Runner environment detected).")
-        return
-
     try:
         plugin_dir = get_plugin_dir()
         project_dir = plugin_dir.parent.parent
+        # Never create the project itself: config.json may hold a developer's machine
+        # path (a CI runner has none of it: creating it failed the release job).
         if not project_dir.is_dir():
             print(f"Warning: target Godot project not found at {project_dir}, skipping manifest sync.", file=sys.stderr)
             return

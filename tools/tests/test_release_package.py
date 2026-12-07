@@ -49,6 +49,17 @@ class ReleaseManifestTest(unittest.TestCase):
                 gdextension_file_helper.sync_gdextension_to_target_project()
             self.assertFalse((self.tmp / "no_such_project").exists(), env)
 
+    def test_sync_reaches_an_existing_project_on_ci_too(self) -> None:
+        plugin_dir = self.tmp / "project" / "addons" / "plugin_name"
+        plugin_dir.parent.parent.mkdir()
+        with (
+            mock.patch.dict(os.environ, {"CI": "true"}),
+            mock.patch.object(gdextension_file_helper, "get_gdextension_file_path", return_value=self.manifest),
+            mock.patch.object(gdextension_file_helper, "get_plugin_dir", return_value=plugin_dir),
+        ):
+            gdextension_file_helper.sync_gdextension_to_target_project()
+        self.assertTrue((plugin_dir / "plugin_name.gdextension").is_file())
+
 
 class PackageCheckTest(unittest.TestCase):
     def setUp(self) -> None:

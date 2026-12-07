@@ -438,9 +438,9 @@ icons into `releases/<name>.zip`, always with `reloadable = false`.
 The release workflow (`build-plugin.yml`) does the same on CI and runs
 `tools/check_release_package.py addons/<name>` before zipping (every path the
 manifest names present, `reloadable = false`, no `template_debug`, no build
-leftovers). The manifest sync into the target project never runs on a runner
-(`CI` set) and never creates a missing project folder (`tools/config.json`
-may hold a developer's machine path); CI calls `set_reloadable(..., sync=False)`.
+leftovers). The manifest sync into the target project never creates a missing
+project folder (`tools/config.json` may hold a developer's machine path, which a
+runner does not have); CI calls `set_reloadable(..., sync=False)`.
 
 ### 10.2 Linux portability (CachyOS and other optimized distributions)
 A Linux library inherits the newest glibc symbols of the machine that linked
