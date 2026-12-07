@@ -12,6 +12,7 @@ if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import filecmp
+import os
 import re
 
 from tools.file_utils import atomic_write_text
@@ -30,8 +31,18 @@ def sync_gdextension_to_target_project() -> None:
         print(f"Warning: master .gdextension not found at {source_path}, skipping sync.", file=sys.stderr)
         return
 
+    # A CI runner has no target project: config.json may hold a developer's
+    # machine path there, and creating it fails the release job (Permission denied).
+    if os.environ.get("CI"):
+        print("Skipping target project synchronization (CI/Runner environment detected).")
+        return
+
     try:
         plugin_dir = get_plugin_dir()
+        project_dir = plugin_dir.parent.parent
+        if not project_dir.is_dir():
+            print(f"Warning: target Godot project not found at {project_dir}, skipping manifest sync.", file=sys.stderr)
+            return
         plugin_dir.mkdir(parents=True, exist_ok=True)
     except OSError as e:
         print(f"Warning: could not create plugin dir: {e}", file=sys.stderr)
@@ -140,6 +151,14 @@ def set_editor_target_mode(mode: str, file_path: Path | None = None, sync: bool 
     updated_lines = []
 
     current_section = ""
+    # A [dependencies] value is a multi-line { "path": "" } block: its paths
+    # belong to the key that opened it.
+    in_debug_block = False
+
+    def retarget(text: str) -> str:
+        if mode == "release":
+            return text.replace("template_debug", "template_release")
+        return text.replace("template_release", "template_debug")
 
     for line in lines:
         stripped = line.strip()
@@ -147,18 +166,25 @@ def set_editor_target_mode(mode: str, file_path: Path | None = None, sync: bool 
         header = split_section_header(stripped)
         if header is not None:
             current_section = header
+            in_debug_block = False
             updated_lines.append(line)
             continue
 
         if current_section in ("[libraries]", "[dependencies]"):
             # Skip ;-comments entirely (never rewrite commented examples).
-            if not stripped.startswith(";") and "=" in line:
-                key_part = line.split("=", 1)[0].strip()
-                if ".debug" in key_part:
-                    if mode == "release":
-                        line = line.replace("template_debug", "template_release")
-                    else:
-                        line = line.replace("template_release", "template_debug")
+            if stripped.startswith(";"):
+                pass
+            elif in_debug_block:
+                line = retarget(line)
+                if "}" in stripped:
+                    in_debug_block = False
+            elif "=" in line:
+                key_part, value_part = line.split("=", 1)
+                if ".debug" in key_part.strip():
+                    line = retarget(line)
+                    in_debug_block = "{" in value_part and "}" not in value_part
+            elif "}" in stripped:
+                in_debug_block = False
 
         updated_lines.append(line)
 
@@ -202,7 +228,7 @@ def _replace_or_insert_config_key(content: str, key: str, new_line: str, pattern
     return "[configuration]\n" + new_line + "\n\n" + "\n".join(out) + "\n"
 
 
-def set_reloadable(reloadable: bool, file_path: Path | None = None) -> None:
+def set_reloadable(reloadable: bool, file_path: Path | None = None, sync: bool = True) -> None:
     """
     Updates or inserts the `reloadable` key under [configuration]
     in the .gdextension manifest using strict lowercase booleans (reloadable = true / false).
@@ -227,7 +253,8 @@ def set_reloadable(reloadable: bool, file_path: Path | None = None) -> None:
     )
 
     atomic_write_text(target_path, updated_content)
-    sync_gdextension_to_target_project()
+    if sync:
+        sync_gdextension_to_target_project()
 
 
 def get_target_gdextension_path(custom_path: Path | None = None) -> Path:

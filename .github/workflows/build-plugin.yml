@@ -189,7 +189,7 @@ jobs:
         uses: ./godot-cpp/.github/actions/setup-godot-cpp
         with:
           platform: ${{ matrix.target.platform }}
-          em-version: ${{ steps.emver.outputs.version || '4.0.11' }}
+          em-version: ${{ steps.emver.outputs.version }}
 
       - name: Setup MSVC Environment (Windows)
         if: ${{ matrix.target.platform == 'windows' }}
@@ -330,8 +330,12 @@ jobs:
           path: artifacts
 
       - name: Organize release package structure
+        env:
+          CI: "true"
         run: |
+          set -euo pipefail
           STAGING_DIR="addons/${{ env.PLUGIN_NAME }}"
+          rm -rf addons
           mkdir -p "$STAGING_DIR/bin"
 
           # upload-artifact stores directory uploads as <artifact>/bin/<plat>;
@@ -365,8 +369,10 @@ jobs:
             cp -R "icons" "$STAGING_DIR/icons"
           fi
 
-          # Force .gdextension manifest entries to release mode right before copying
-          python3 -c "from tools.gdextension_file_helper import force_editor_target_to_release; force_editor_target_to_release()"
+          # Release-only manifest: editor (.debug) entries point at the release builds,
+          # and a shipped plugin never hot-reloads (a hot reload at an editor's first
+          # launch corrupted the heap). sync=False: a runner has no target project.
+          python3 -c "from tools.gdextension_file_helper import force_editor_target_to_release, set_reloadable; force_editor_target_to_release(); set_reloadable(False, sync=False)"
 
           # Copy .gdextension manifest (fail: a zip without it is useless).
           if [ -f "${{ env.PLUGIN_NAME }}.gdextension" ]; then
@@ -392,9 +398,15 @@ jobs:
             fi
           done
 
+      - name: Check release package
+        run: |
+          find addons -print | sort
+          python3 tools/check_release_package.py "addons/${{ env.PLUGIN_NAME }}"
+
       - name: Create zip archive
         run: |
           zip -r "${{ env.PLUGIN_NAME }}.zip" addons
+          unzip -l "${{ env.PLUGIN_NAME }}.zip"
 
       - name: Upload final artifact
         uses: actions/upload-artifact@v6

@@ -435,6 +435,12 @@ func test_negative_damage_is_refused_and_keeps_the_old_value() -> void:
 `python setup.py build-release` (+ `release-tests` on Linux/Windows: optimizer
 bugs show up only there). `python setup.py export` zips `bin/` + manifest +
 icons into `releases/<name>.zip`, always with `reloadable = false`.
+The release workflow (`build-plugin.yml`) does the same on CI and runs
+`tools/check_release_package.py addons/<name>` before zipping (every path the
+manifest names present, `reloadable = false`, no `template_debug`, no build
+leftovers). The manifest sync into the target project never runs on a runner
+(`CI` set) and never creates a missing project folder (`tools/config.json`
+may hold a developer's machine path); CI calls `set_reloadable(..., sync=False)`.
 
 ### 10.2 Linux portability (CachyOS and other optimized distributions)
 A Linux library inherits the newest glibc symbols of the machine that linked
@@ -448,7 +454,8 @@ check-binary` reports both; ship the Linux libraries the GitHub workflow builds
 
 ### 10.3 Web
 The extension is a side module of Godot's web build: it must be built with the
-SAME Emscripten as Godot's export templates (4.5–4.7: 4.0.11, 4.8: 6.0.12;
+SAME Emscripten as Godot's export templates (4.5: 4.0.10, 4.6–4.7: 4.0.20, 4.8: 6.0.12,
+from godotengine/build-containers Dockerfile.web per branch;
 `tools/build.py` `EMSCRIPTEN_FOR_GODOT`). `python setup.py build-web` checks
 it; `export-web` adds a preset with GDExtension support ON (Godot's web exports
 load no extension without it) and serves the export with the COOP/COEP headers

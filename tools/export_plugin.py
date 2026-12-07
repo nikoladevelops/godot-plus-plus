@@ -110,7 +110,7 @@ def package_plugin_release() -> None:
         # editor's first launch of a fresh project corrupted the heap
         # (BlastBullets2D measured 5 of 20 launches aborting, 0 of 20 without).
         # Hot reload stays a local opt-in for C++ iteration (toggle_reloadable.py).
-        set_reloadable(False, plugin_target_dir / root_gdextension_path.name)
+        set_reloadable(False, plugin_target_dir / root_gdextension_path.name, sync=False)
     else:
         print(f"Error: Master .gdextension file not found at {root_gdextension_path}", file=sys.stderr)
         sys.exit(1)
