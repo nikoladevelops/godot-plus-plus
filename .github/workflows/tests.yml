@@ -91,9 +91,9 @@ jobs:
         with:
           version: ${{ steps.emver.outputs.version }}
       - name: Web build (Thread Support on)
-        run: python setup.py build-web --threads yes
+        run: python tools/ci_build.py run --log build-web-threads.log -- python setup.py build-web --threads yes
       - name: Web build (Thread Support off)
-        run: python setup.py build-web --threads no
+        run: python tools/ci_build.py run --log build-web.log -- python setup.py build-web --threads no
 
   suites:
     name: Suites (${{ matrix.os }}, Godot ${{ matrix.godot }})
@@ -125,7 +125,7 @@ jobs:
       - name: Build the debug library
         env:
           SCONS_CACHE: ${{ github.workspace }}/.scons-cache
-        run: python setup.py build-debug
+        run: python tools/ci_build.py run --log build-debug.log -- python setup.py build-debug
       - name: Install the plugin into the test project
         run: python .github/scripts/install_plugin.py
       - name: Harness self-test
@@ -154,9 +154,21 @@ jobs:
         env:
           SCONS_CACHE: ${{ github.workspace }}/.scons-cache
         run: |
-          python setup.py build-release
+          python tools/ci_build.py run --log build-release.log -- python setup.py build-release
           python .github/scripts/install_plugin.py
           python tools/run_release_tests.py --no-build
+      # Keep only the cache files these builds used (actions/cache saves the folder at the end).
+      - name: Prune the SCons cache
+        env:
+          SCONS_CACHE: ${{ github.workspace }}/.scons-cache
+        run: python tools/ci_build.py prune-cache
+      - name: Upload the build logs
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: build-logs-${{ matrix.os }}-${{ matrix.godot }}
+          path: build-*.log
+          if-no-files-found: ignore
       - name: Upload the results
         if: always()
         uses: actions/upload-artifact@v6
@@ -185,7 +197,7 @@ jobs:
       - name: Install Godot
         run: python .github/scripts/install_godot.py 4.7.2-stable
       - name: Build the debug library
-        run: python setup.py build-debug
+        run: python tools/ci_build.py run --log build-debug.log -- python setup.py build-debug
       - name: Install the plugin into the test project
         run: python .github/scripts/install_plugin.py
       - name: Sanitizer run
