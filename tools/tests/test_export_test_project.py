@@ -41,14 +41,14 @@ class ExportTestProjectTest(unittest.TestCase):
         self.write(".godot/imported/cache.bin", "cache")
         self.addon = self.tmp / "packaged" / "addons" / "plug"
         (self.addon / "bin" / "linux").mkdir(parents=True)
-        (self.addon / "plug.gdextension").write_text("packaged manifest\n", encoding="utf-8")
-        (self.addon / "bin" / "linux" / "libplug.template_release.so").write_text("release", encoding="utf-8")
+        (self.addon / "plug.gdextension").write_bytes(b"packaged manifest\n")
+        (self.addon / "bin" / "linux" / "libplug.template_release.so").write_bytes(b"release")
         self.out = self.tmp / "out.zip"
 
     def write(self, rel: str, text: str) -> None:
         path = self.project / rel
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
+        path.write_bytes(text.encode("utf-8"))  # "\n" on every OS; CRLF has its own test
 
     def export(self, excludes: list[str]) -> tuple[list[str], dict[str, str]]:
         problems = etp.build(self.addon, self.out, self.project, excludes)
@@ -74,6 +74,15 @@ class ExportTestProjectTest(unittest.TestCase):
         self.assertNotIn("[editor_plugins]", text)
         self.assertIn('run/main_scene="res://main.tscn"', text)
         self.assertIn("[rendering]", text)
+
+    def test_windows_line_endings_are_handled_and_kept(self) -> None:
+        (self.project / "project.godot").write_bytes(PROJECT_GODOT.replace("\n", "\r\n").encode())
+        problems, files = self.export(["tests/", "addons/gut/"])
+        self.assertEqual(problems, [])
+        text = files["test_project/project.godot"]
+        self.assertNotIn("gut", text)
+        self.assertNotIn("[editor_plugins]", text)
+        self.assertIn('run/main_scene="res://main.tscn"\r\n', text)
 
     def test_a_shipped_editor_plugin_stays_enabled(self) -> None:
         _, files = self.export(["tests/"])
