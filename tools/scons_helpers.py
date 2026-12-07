@@ -37,6 +37,10 @@ def write_build_stamp(target: str) -> None:
     keeps the cache's old file time, so the stamp, not the library, says when the
     last successful build of that target happened."""
     stamp = build_stamp_path()
+    from tools.paths import get_plugin_dir
+
+    if not (get_plugin_dir().parent.parent / "project.godot").is_file():
+        return  # no project to install into (SConstruct said so): nothing to test, no stray folders
     try:
         stamp.parent.mkdir(parents=True, exist_ok=True)
         stamp.write_text(target + "\n", encoding="utf-8")

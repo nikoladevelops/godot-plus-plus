@@ -347,6 +347,14 @@ class SconsWrapperTest(unittest.TestCase):
         self.assertTrue(target_stamp.exists(), "per target: a cache-restored library keeps an old file time")
         self.assertEqual(key.read_text(encoding="utf-8").strip(), "64-single")
 
+    def test_no_stamp_and_no_folder_without_a_project(self) -> None:
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        missing = tmp / "renamed_away" / "addons" / "plug"
+        with mock.patch("tools.paths.get_plugin_dir", return_value=missing):
+            scons_helpers.write_build_stamp("template_debug")
+        self.assertFalse((tmp / "renamed_away").exists(), "a build never creates a project folder")
+
     def test_web_after_desktop_regenerates_and_never_stamps(self) -> None:
         args, key, stamp = self.run_build("64-single", platform="web", threads="no")
         self.assertIn("generate_bindings=yes", args)

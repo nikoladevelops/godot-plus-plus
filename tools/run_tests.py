@@ -546,6 +546,13 @@ def main() -> int:
         detail_limit = None
     fixed_fps = 0 if args.realtime else max(0, args.fixed_fps)
 
+    if not os.path.isfile(os.path.join(PROJECT, "project.godot")):
+        print(
+            f"No test harness project: {os.path.relpath(PROJECT, REPO_ROOT)}/project.godot is missing. The suites "
+            "always run in test_project/ (renamed or deleted? restore it: git checkout -- test_project). Your own "
+            "game project is set separately: setup.py > Select Godot Project Folder."
+        )
+        return 2
     godot = godot_binary()
     if not refresh_class_cache(godot):
         print("class cache refresh (godot --import) failed")
