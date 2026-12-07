@@ -479,7 +479,9 @@ What to expect:
   without one gives the same libraries.
 - **Failures.** A red job shows the error in its **Build** step. Fix it, push, and run the workflow again,
   or use **Re-run failed jobs** for a hiccup on GitHub's side. A notice that macOS runners may "experience
-  longer queue times" only means GitHub is busy: the job waits for a free Mac and then runs normally.
+  longer queue times" only means GitHub is busy: the job waits for a free Mac and then runs normally. When
+  GitHub gives up on a job it never started ("not acquired by Runner"), the **Retry jobs GitHub could not
+  start** workflow re-runs it automatically (twice at most); a job that ran and failed is never retried.
 
 ---
 
@@ -525,7 +527,7 @@ What to expect:
 | clangd shows errors on comments (Linux/macOS) | Add a `.clangd` file: `CompileFlags: {Add: [-Wno-unknown-warning-option], Remove: [-m*, -f*]}` |
 | Breakpoints are never hit | Build with debug symbols, and start Godot from `.godot-bin/` (`python setup.py link-godot`). |
 | A GitHub build job is red | Open its **Build** step: the compiler errors are listed at the end. The full output is the `build-log-...` download on the run's Summary page. |
-| A GitHub job says "The job was not acquired by Runner" | GitHub had no free machine (usually macOS): **Re-run failed jobs**. |
+| A GitHub job says "The job was not acquired by Runner" | GitHub had no free machine (usually macOS). The **Retry jobs GitHub could not start** workflow re-runs such jobs by itself (twice at most); if it still fails, use **Re-run failed jobs** later. |
 | `finished_unzip_me` is gone from an old run | Artifacts are kept for one day: run the workflow again. |
 | `godot --headless --import` of a fresh project exits with code 134 | A Godot bug with every GDExtension: on a project's very first import Godot aborts at shutdown, after the import finished. The import is complete: run it again and it exits with 0. |
 

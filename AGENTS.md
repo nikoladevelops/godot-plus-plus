@@ -473,7 +473,12 @@ those (`prune-cache`): SCons never deletes from a CacheDir, so a restored cache
 grew by one build per commit. The release workflow saves the cache only on a
 green build without an exact hit, then deletes the older caches of that target
 and branch (one per target and branch); a rerun of the same commit restores it
-whole and saves nothing. Facts behind it: config.json's `godotVersion` is the
+whole and saves nothing.
+`.github/workflows/retry-unstarted-jobs.yml` (same file in BlastBullets2D) re-runs a
+failed Build or Tests run when EVERY failed job carries GitHub's "was not acquired by
+Runner" annotation (no free macOS runner: 3 of ~8 runs on 2026-12-07), at most up to
+attempt 3; a job that ran and failed is never retried. `workflow_dispatch` with a
+`run_id` checks one run by hand. Facts behind it: config.json's `godotVersion` is the
 one source of the API, the Apple minimums and (via the version menu) the
 manifest's `compatibility_minimum` (SConstruct refuses the two disagreeing);
 `threads` defaults to `yes` like godot-cpp (`no` builds godot-cpp without
