@@ -236,6 +236,9 @@ def build_apple_framework(
             temp_lib,
             _assemble_macos_framework,
         )
+        # Never from the SCons cache: a cache hit restores the target without running
+        # the action, so the temp library stayed in bin/ and shipped in the zip.
+        env.NoCache(library)
         env.Depends(library, plist_target)
         return library, framework_dir
 
@@ -265,4 +268,7 @@ def build_apple_framework(
             temp_framework,
             _create_xcframework,
         )
+        # Never from the SCons cache: a cache hit restores the target without running
+        # the action, so the temp library stayed in bin/ and shipped in the zip.
+        env.NoCache(temp_framework, library)
         return library, f"bin/{platform}/{framework_name}"
