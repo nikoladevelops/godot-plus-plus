@@ -443,6 +443,12 @@ Compile errors after porting come from godot-cpp changes since the plugin was wr
 
 People who download the zip directly unzip it and copy its `addons` folder into their Godot project's root.
 
+The same run also uploads `test_project_unzip_me`: your `test_project/` with every built binary already
+in `addons/<plugin>/`, plus README and LICENSE. Attach it to a release so people can open it in Godot and
+try your plugin on any platform without building anything (test suites and GUT are left out:
+`tools/test_project_zip_exclude.txt`). Locally: `python setup.py export`, then
+`python setup.py export-test-project`.
+
 A local zip of what you built on this machine: `python setup.py export` (always `reloadable = false`). Before
 you ship, run `python setup.py check` and, on Linux, `python setup.py sanitize` and
 `python setup.py release-tests`.

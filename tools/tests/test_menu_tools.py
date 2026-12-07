@@ -266,7 +266,7 @@ class MenuTest(unittest.TestCase):
 
     def test_wizard_and_tutorials_and_bad_input_never_crash(self) -> None:
         self.box.menu("c", "q", "q")
-        self.assertIn("youtube.com", self.box.menu("4", "5", "", "q", "q"))
+        self.assertIn("youtube.com", self.box.menu("4", "6", "", "q", "q"))
         out = self.box.menu("9", "", "3", "99", "", "abc", "", "q", "q")
         self.assertIn("Invalid category selection", out)
         self.assertIn("Invalid choice", out)

@@ -448,6 +448,30 @@ arm64). The manifest sync into the target project never creates a missing
 project folder (`tools/config.json` may hold a developer's machine path, which a
 runner does not have); CI calls `set_reloadable(..., sync=False)`.
 
+`python setup.py export-test-project` (CI: the same step after the package
+check, artifact `test_project_unzip_me`) zips `test_project/` with the packaged
+addon in `addons/<name>/`, README and LICENSE: anyone can open it in Godot and
+try the plugin. It ships only git-tracked files, minus
+`tools/test_project_zip_exclude.txt` (suites, GUT, ...), drops excluded editor
+plugins from `project.godot` and FAILS when a shipped file names a `res://` path
+the zip lacks (`tools/export_test_project.py`).
+
+The SCons layer (`SConstruct`, `tools/scons_build_helpers.py`,
+`tools/apple_helpers.py`, `tools/check_release_package.py`,
+`tools/export_test_project.py`) is the same file in this template and in
+BlastBullets2D: fix both. Facts behind it: config.json's `godotVersion` is the
+one source of the API, the Apple minimums and (via the version menu) the
+manifest's `compatibility_minimum` (SConstruct refuses the two disagreeing);
+`threads` defaults to `yes` like godot-cpp (`no` builds godot-cpp without
+`THREADS_ENABLED`: `Mutex` becomes a no-op on every platform, so only a
+non-threaded web build passes `threads=no`); Apple framework assembly is
+`NoCache` (a cache hit skipped the step that deletes the temp `.dylib`, which
+then shipped) and a framework folder installs with `env.Install` (SCons has no
+`InstallDir`). Compared with godotengine/godot-cpp-template (2026-11): it
+builds Linux arm32 on an arm64 runner (an arm64 library), pins Emscripten
+3.1.62 and ships bare `.dylib`s; this template cross compiles arm32, uses the
+Emscripten of the target Godot's templates and ships signed-ready frameworks.
+
 ### 10.2 Linux portability (CachyOS and other optimized distributions)
 A Linux library inherits the newest glibc symbols of the machine that linked
 it, and godot-cpp links libstdc++ statically: on a distribution built for

@@ -57,6 +57,7 @@ SUBMENUS: Final[dict[str, Submenu]] = {
         "items": [
             ("Hot Reloading Options", "toggle_reloadable.py"),
             ("Export Local Plugin Zip Release (Ready For Godot Asset Store)", "export_plugin.py"),
+            ("Export The Test Project Zip (Needs The Plugin Zip From The Option Above)", "export_test_project.py"),
             ("Export The Test Project For The Web And Open It In The Browser", "export_web.py"),
             ("Update This Template To The Newest Godot++ Version", "update_template.py"),
             ("Tutorials And Help With Godot C++", "tutorials.py"),
@@ -273,6 +274,10 @@ CLI_COMMANDS: Final[dict[str, tuple[str, str]]] = {
     "rename": ("renaming.py", "rename the plugin everywhere: python setup.py rename my_plugin"),
     "update-icons": ("update_icons.py", "copy icons/*.svg into the addon and the [icons] block of the manifest"),
     "export": ("export_plugin.py", "zip bin/ + manifest + icons into releases/<name>.zip (Asset Library ready)"),
+    "export-test-project": (
+        "export_test_project.py",
+        "zip the test project with releases/<name>.zip's addon in it (open it in Godot and try the plugin)",
+    ),
     "sync": ("sync_project_folders.py", "copy the built addon into the extra project folders"),
     "editor-configs": ("editor_configs.py", "(re)write the VS Code / Zed / Rider build and debug buttons (--check)"),
 }
