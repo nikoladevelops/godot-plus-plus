@@ -458,8 +458,22 @@ the zip lacks (`tools/export_test_project.py`).
 
 The SCons layer (`SConstruct`, `tools/scons_build_helpers.py`,
 `tools/apple_helpers.py`, `tools/check_release_package.py`,
-`tools/export_test_project.py`) is the same file in this template and in
-BlastBullets2D: fix both. Facts behind it: config.json's `godotVersion` is the
+`tools/export_test_project.py`, `tools/ci_build.py`) is the same file in this
+template and in BlastBullets2D, and `.github/workflows/build-plugin.yml` differs
+only in its Emscripten lookup: fix both.
+
+CI builds go through `tools/ci_build.py` (`build` in the release workflow, `run`
+in the Tests workflow): the step prints a summary (progress, distinct warnings,
+on failure the error lines and the last 40 lines), the whole output goes to
+`build*.log`, uploaded as an artifact when the step fails. A broken link once
+printed 255k lines (38 MB) into one step, which GitHub truncates. With
+`SCONS_CACHE` set it adds `--cache-debug=-` (through `SCONSFLAGS`) and records
+every cache file SCons read or wrote; after a green build the cache keeps only
+those (`prune-cache`): SCons never deletes from a CacheDir, so a restored cache
+grew by one build per commit. The release workflow saves the cache only on a
+green build without an exact hit, then deletes the older caches of that target
+and branch (one per target and branch); a rerun of the same commit restores it
+whole and saves nothing. Facts behind it: config.json's `godotVersion` is the
 one source of the API, the Apple minimums and (via the version menu) the
 manifest's `compatibility_minimum` (SConstruct refuses the two disagreeing);
 `threads` defaults to `yes` like godot-cpp (`no` builds godot-cpp without

@@ -285,7 +285,10 @@ def main(argv: list[str] | None = None) -> int:
             return 1
     print("\n" + "=" * 70)
     print(" Ready. Your extension builds and its tests pass.")
-    print(" Next: rename the plugin (python setup.py > Plugin Configuration > Rename Plugin),")
+    if config.getPluginName() == "plugin_name":
+        print(" Next: name your plugin (python setup.py rename my_plugin), then")
+    else:
+        print(f" Your plugin: {config.getPluginName()}. Next:")
     print(" write C++ in src/, tests in test_project/tests/, and run python setup.py check.")
     print("=" * 70)
     return 0

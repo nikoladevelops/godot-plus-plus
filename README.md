@@ -453,6 +453,34 @@ A local zip of what you built on this machine: `python setup.py export` (always 
 you ship, run `python setup.py check` and, on Linux, `python setup.py sanitize` and
 `python setup.py release-tests`.
 
+### The build workflow in detail
+
+**Run workflow** shows these options. The defaults are right for a release; you rarely change them.
+
+| Option | Default | What it does |
+|---|---|---|
+| LTO mode (one per platform) | `auto` (`none` for threaded web) | Link-time optimization: smaller, faster libraries. If one platform fails only with LTO, rerun with `none` for it. |
+| Use Cache | on | Reuses compiled files from the last run (see below). |
+| Export the test project zip | on | Also uploads `test_project_unzip_me`. |
+| Clear All Cache | off | Deletes every cache of the repository first, so this run compiles from scratch. |
+
+What to expect:
+
+- **Time.** The first run compiles everything: 3-10 minutes per platform (the 14 platform jobs run side by
+  side; the whole Godot API is compiled while no build profile is selected). Later runs take the unchanged
+  files from the cache and are much faster.
+- **Downloads.** `finished_unzip_me` (the plugin) and `test_project_unzip_me` are on the run's **Summary**
+  page for one day: download them right after the run.
+- **Logs stay short.** Each build step prints its progress, its warnings and, when it fails, the compiler
+  errors. The whole compiler output of a failed build is the `build-log-<platform>` download on the Summary page.
+- **The cache.** One per platform and branch (`.scons-cache`, GitHub > Actions > **Caches**). It holds only the
+  files the last green build used, so it never grows; a rerun of the same commit reuses it as is. To start
+  fresh, tick **Clear All Cache**, or delete caches on the Caches page. A cache is only a speed-up: a build
+  without one gives the same libraries.
+- **Failures.** A red job shows the error in its **Build** step. Fix it, push, and run the workflow again,
+  or use **Re-run failed jobs** for a hiccup on GitHub's side. A notice that macOS runners may "experience
+  longer queue times" only means GitHub is busy: the job waits for a free Mac and then runs normally.
+
 ---
 
 ## Tips And Pitfalls
@@ -496,6 +524,10 @@ you ship, run `python setup.py check` and, on Linux, `python setup.py sanitize` 
 | A Zed task says `python3` not found (Windows) | Install Python with the Python install manager, or replace `python3` with `python` in `.zed/tasks.json`. |
 | clangd shows errors on comments (Linux/macOS) | Add a `.clangd` file: `CompileFlags: {Add: [-Wno-unknown-warning-option], Remove: [-m*, -f*]}` |
 | Breakpoints are never hit | Build with debug symbols, and start Godot from `.godot-bin/` (`python setup.py link-godot`). |
+| A GitHub build job is red | Open its **Build** step: the compiler errors are listed at the end. The full output is the `build-log-...` download on the run's Summary page. |
+| A GitHub job says "The job was not acquired by Runner" | GitHub had no free machine (usually macOS): **Re-run failed jobs**. |
+| `finished_unzip_me` is gone from an old run | Artifacts are kept for one day: run the workflow again. |
+| `godot --headless --import` of a fresh project exits with code 134 | A Godot bug with every GDExtension: on a project's very first import Godot aborts at shutdown, after the import finished. The import is complete: run it again and it exits with 0. |
 
 ---
 
