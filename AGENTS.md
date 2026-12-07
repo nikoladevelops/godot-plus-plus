@@ -438,7 +438,13 @@ icons into `releases/<name>.zip`, always with `reloadable = false`.
 The release workflow (`build-plugin.yml`) does the same on CI and runs
 `tools/check_release_package.py addons/<name>` before zipping (every path the
 manifest names present, `reloadable = false`, no `template_debug`, no build
-leftovers). The manifest sync into the target project never creates a missing
+leftovers; every binary is READ: architecture = its name, 64-bit Android 16 KB
+pages, macOS universal, Apple `@rpath` install names, the macOS / iOS minimums
+of the manifest's Godot (`tools/apple_helpers.py` `APPLE_MIN_FOR_GODOT`, also
+passed to godot-cpp: without it a build needs the runner's macOS 26), iOS
+`MinimumOSVersion`, web side modules). Linux arm32 cross compiles with
+`arm-linux-gnueabihf-g++` (godot-cpp adds no arm32 flags: an arm64 runner built
+arm64). The manifest sync into the target project never creates a missing
 project folder (`tools/config.json` may hold a developer's machine path, which a
 runner does not have); CI calls `set_reloadable(..., sync=False)`.
 

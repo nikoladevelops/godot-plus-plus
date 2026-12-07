@@ -4,13 +4,16 @@ runner and the package check the release workflow runs before zipping."""
 from __future__ import annotations
 
 import os
+import plistlib
+import re
 import shutil
+import struct
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from tools import check_release_package, gdextension_file_helper
+from tools import apple_helpers, check_release_package, gdextension_file_helper
 from tools.tests.helpers import ROOT
 
 
@@ -61,6 +64,67 @@ class ReleaseManifestTest(unittest.TestCase):
         self.assertTrue((plugin_dir / "plugin_name.gdextension").is_file())
 
 
+ELF_MACHINE = {"x86_32": 3, "x86_64": 62, "arm32": 40, "arm64": 183}
+PE_MACHINE = {"x86_32": 0x14C, "x86_64": 0x8664, "arm64": 0xAA64}
+MACHO_CPU = {"x86_64": 0x01000007, "arm64": 0x0100000C}
+
+
+def elf(arch: str, align: int = 16384) -> bytes:
+    """A minimal ELF shared object header with one PT_LOAD of `align`."""
+    if arch in ("x86_32", "arm32"):
+        head = bytearray(52)
+        head[0:6] = b"\x7fELF\x01\x01"
+        struct.pack_into("<H", head, 18, ELF_MACHINE[arch])
+        struct.pack_into("<I", head, 28, 52)
+        struct.pack_into("<HH", head, 42, 32, 1)
+        ph = bytearray(32)
+        struct.pack_into("<I", ph, 0, 1)
+        struct.pack_into("<I", ph, 28, align)
+        return bytes(head + ph)
+    head = bytearray(64)
+    head[0:6] = b"\x7fELF\x02\x01"
+    struct.pack_into("<H", head, 18, ELF_MACHINE[arch])
+    struct.pack_into("<Q", head, 32, 64)
+    struct.pack_into("<HH", head, 54, 56, 1)
+    ph = bytearray(56)
+    struct.pack_into("<I", ph, 0, 1)
+    struct.pack_into("<Q", ph, 48, align)
+    return bytes(head + ph)
+
+
+def pe(arch: str) -> bytes:
+    b = bytearray(0x48)
+    b[0:2] = b"MZ"
+    struct.pack_into("<I", b, 0x3C, 0x40)
+    b[0x40:0x44] = b"PE\0\0"
+    struct.pack_into("<H", b, 0x44, PE_MACHINE[arch])
+    return bytes(b)
+
+
+def macho(arch: str, platform: int, minos: str, install_name: str) -> bytes:
+    """A minimal 64-bit Mach-O dylib: LC_ID_DYLIB + LC_BUILD_VERSION."""
+    name = install_name.encode() + b"\0"
+    name += b"\0" * (-len(name) % 8)
+    id_cmd = struct.pack("<IIIIII", 0xD, 24 + len(name), 24, 0, 0, 0) + name
+    major, minor = (int(x) for x in minos.split("."))
+    build = struct.pack("<IIIIII", 0x32, 24, platform, (major << 16) | (minor << 8), 0, 0)
+    header = struct.pack("<IIIIIIII", 0xFEEDFACF, MACHO_CPU[arch], 0, 6, 2, len(id_cmd) + len(build), 0, 0)
+    return header + id_cmd + build
+
+
+def fat(slices: list[tuple[str, bytes]]) -> bytes:
+    out = bytearray(struct.pack(">II", 0xCAFEBABE, len(slices)))
+    offset = 4096
+    bodies = b""
+    for arch, body in slices:
+        out += struct.pack(">IIIII", MACHO_CPU[arch], 0, offset + len(bodies), len(body), 12)
+        bodies += body
+    return bytes(out + b"\0" * (offset - len(out)) + bodies)
+
+
+WASM = b"\0asm\x01\0\0\0\x00\x0f\x08dylink.0\x01\x02\x00\x00\x00"
+
+
 class PackageCheckTest(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp())
@@ -71,13 +135,47 @@ class PackageCheckTest(unittest.TestCase):
         shutil.copy2(ROOT / "plugin_name.gdextension", manifest)
         gdextension_file_helper.set_editor_target_mode("release", manifest, sync=False)
         gdextension_file_helper.set_reloadable(False, manifest, sync=False)
-        for section, rel in check_release_package.manifest_paths(manifest.read_text(encoding="utf-8")):
+        text = manifest.read_text(encoding="utf-8")
+        m = re.search(r'compatibility_minimum\s*=\s*"([^"]+)"', text)
+        self.macos_min, self.ios_min = apple_helpers.apple_min_versions(m.group(1) if m else "")
+        for section, rel in check_release_package.manifest_paths(text):
             path = self.addon / rel[2:]
-            if section == "icons" or not rel.endswith("framework"):
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text("x", encoding="utf-8")
-            else:
-                path.mkdir(parents=True, exist_ok=True)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            arch = check_release_package.arch_in_name(path.name)
+            if section == "icons":
+                path.write_text("<svg/>", encoding="utf-8")
+            elif rel.endswith(".so"):
+                path.write_bytes(elf(arch or ""))
+            elif rel.endswith(".dll"):
+                path.write_bytes(pe(arch or ""))
+            elif rel.endswith(".wasm"):
+                path.write_bytes(WASM)
+            elif rel.endswith(".xcframework"):
+                self.write_framework(path / "ios-arm64", path.name.removesuffix(".xcframework"), "ios")
+            elif rel.endswith(".framework"):
+                self.write_framework(path.parent, path.name.removesuffix(".framework"), "macos")
+
+    def write_framework(self, parent: Path, binary: str, platform: str) -> Path:
+        fw = parent / f"{binary}.framework"
+        fw.mkdir(parents=True, exist_ok=True)
+        name = apple_helpers.framework_install_name(binary)
+        if platform == "macos":
+            data = fat(
+                [("x86_64", macho("x86_64", 1, self.macos_min, name)), ("arm64", macho("arm64", 1, "11.0", name))]
+            )
+            min_version = self.macos_min
+        else:
+            data = macho("arm64", 2, self.ios_min, name)
+            min_version = self.ios_min
+        (fw / binary).write_bytes(data)
+        plist = apple_helpers.generate_info_plist(
+            "plugin_name", platform, "template_release", "single", "com.t", min_version
+        )
+        (fw / "Info.plist").write_text(plist, encoding="utf-8")
+        return fw / binary
+
+    def bin_file(self, pattern: str) -> Path:
+        return next((self.addon / "bin").rglob(pattern))
 
     def test_a_complete_package_passes(self) -> None:
         self.assertEqual(check_release_package.check(self.addon), [])
@@ -95,6 +193,53 @@ class PackageCheckTest(unittest.TestCase):
         problems = "\n".join(check_release_package.check(self.addon))
         self.assertIn("reloadable = false", problems)
         self.assertIn(".lib", problems)
+
+    def test_a_library_built_for_another_architecture_fails(self) -> None:
+        self.bin_file("*linux*arm32*.so").write_bytes(elf("arm64"))  # the arm64 compiler of an arm runner
+        self.bin_file("*windows*x86_32*.dll").write_bytes(pe("x86_64"))
+        problems = "\n".join(check_release_package.check(self.addon))
+        self.assertIn("built for arm64 (64-bit), named arm32", problems)
+        self.assertIn("built for x86_64, named x86_32", problems)
+
+    def test_64_bit_android_needs_16_kb_pages(self) -> None:
+        self.bin_file("*android*arm64*.so").write_bytes(elf("arm64", align=4096))
+        self.bin_file("*android*arm32*.so").write_bytes(elf("arm32", align=4096))  # 32-bit: 4 KB is fine
+        problems = check_release_package.check(self.addon)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("Android 15 needs 16 KB", problems[0])
+
+    def test_apple_binaries_follow_the_godot_minimums(self) -> None:
+        mac = self.bin_file("*macos*.framework") / self.bin_file("*macos*.framework").name.removesuffix(".framework")
+        mac.write_bytes(fat([("x86_64", macho("x86_64", 1, "26.0", "bin/macos/lib.dylib"))]))
+        ios = self.bin_file("*ios*.framework")
+        (ios / "Info.plist").write_text(
+            (ios / "Info.plist").read_text(encoding="utf-8").replace("MinimumOSVersion", "LSMinimumSystemVersion"),
+            encoding="utf-8",
+        )
+        problems = "\n".join(check_release_package.check(self.addon))
+        self.assertIn("architectures ['x86_64'], expected ['arm64', 'x86_64']", problems)
+        self.assertIn(f"needs macos 26.0, but the manifest's Godot runs on {self.macos_min}", problems)
+        self.assertIn("install name 'bin/macos/lib.dylib'", problems)
+        self.assertIn("Info.plist MinimumOSVersion is None", problems)
+
+
+class AppleMinimumsTest(unittest.TestCase):
+    def test_each_godot_version_and_newer_ones(self) -> None:
+        self.assertEqual(apple_helpers.apple_min_versions("4.5"), ("10.13", "12.0"))
+        self.assertEqual(apple_helpers.apple_min_versions("4.7.2"), ("10.13", "14.0"))
+        self.assertEqual(apple_helpers.apple_min_versions("4.8"), ("11.0", "15.0"))
+        self.assertEqual(apple_helpers.apple_min_versions("4.9"), ("11.0", "15.0"), "newer: the newest row")
+
+    def test_plists_state_the_minimum_with_the_platform_key(self) -> None:
+        mac = plistlib.loads(
+            apple_helpers.generate_info_plist("p", "macos", "template_release", "single", "c", "10.13").encode()
+        )
+        ios = plistlib.loads(
+            apple_helpers.generate_info_plist("p", "ios", "template_release", "single", "c", "14.0").encode()
+        )
+        self.assertEqual(mac["LSMinimumSystemVersion"], "10.13")
+        self.assertEqual(ios["MinimumOSVersion"], "14.0")
+        self.assertNotIn("LSMinimumSystemVersion", ios)
 
 
 if __name__ == "__main__":
