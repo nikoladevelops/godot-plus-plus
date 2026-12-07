@@ -32,7 +32,10 @@ class BindingsKeyTest(unittest.TestCase):
 
 class WebToolchainTest(unittest.TestCase):
     def test_emscripten_per_godot_version(self) -> None:
-        self.assertEqual(build.required_emscripten("4.7"), "4.0.11")
+        # The official export templates' versions (build-containers Dockerfile.web).
+        self.assertEqual(build.required_emscripten("4.5"), "4.0.10")
+        self.assertEqual(build.required_emscripten("4.6"), "4.0.20")
+        self.assertEqual(build.required_emscripten("4.7"), "4.0.20")
         self.assertEqual(build.required_emscripten("4.8"), "6.0.12")
         self.assertIsNone(build.required_emscripten("9.9"))
 
@@ -42,8 +45,8 @@ class WebToolchainTest(unittest.TestCase):
         with mock.patch.object(build, "installed_emscripten", return_value="3.1.62"):
             problem = build.web_toolchain_problem("4.7") or ""
             self.assertIn("3.1.62", problem)
-            self.assertIn("emsdk install 4.0.11", problem)
-        with mock.patch.object(build, "installed_emscripten", return_value="4.0.11"):
+            self.assertIn("emsdk install 4.0.20", problem)
+        with mock.patch.object(build, "installed_emscripten", return_value="4.0.20"):
             self.assertIsNone(build.web_toolchain_problem("4.7"))
 
 

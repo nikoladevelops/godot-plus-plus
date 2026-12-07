@@ -93,14 +93,14 @@ class AndroidTest(unittest.TestCase):
 class WebTest(unittest.TestCase):
     def test_emcc_on_path(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            self.assertTrue(doctor.check_web("4.7", "4.0.11", {}, Path(tmp), "Linux").ok)
-            wrong = doctor.check_web("4.8", "4.0.11", {}, Path(tmp), "Linux")
+            self.assertTrue(doctor.check_web("4.7", "4.0.20", {}, Path(tmp), "Linux").ok)
+            wrong = doctor.check_web("4.8", "4.0.20", {}, Path(tmp), "Linux")
             self.assertFalse(wrong.ok)
             self.assertIn("6.0.12", wrong.fix)
 
     def test_an_emsdk_in_the_home_folder_is_found_and_its_version_checked(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            make_emsdk(Path(tmp), "4.0.11")
+            make_emsdk(Path(tmp), "4.0.20")
             self.assertTrue(doctor.check_web("4.7", None, {}, Path(tmp), "Linux").ok)
             mismatch = doctor.check_web("4.8", None, {}, Path(tmp), "Linux")
             self.assertFalse(mismatch.ok)
@@ -114,7 +114,7 @@ class WebTest(unittest.TestCase):
 
     def test_build_puts_a_found_emsdk_on_path(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            emsdk = make_emsdk(Path(tmp), "4.0.11")
+            emsdk = make_emsdk(Path(tmp), "4.0.20")
             env = {"PATH": "/usr/bin"}
             with (
                 mock.patch.object(Path, "home", return_value=Path(tmp)),
@@ -124,7 +124,7 @@ class WebTest(unittest.TestCase):
             self.assertEqual(env["EMSDK"], str(emsdk))
             self.assertTrue(env["PATH"].startswith(str(emsdk)))
             self.assertTrue(env["PATH"].endswith("/usr/bin"), "the old PATH is kept")
-            self.assertIn("4.0.11", done[0])
+            self.assertIn("4.0.20", done[0])
 
 
 class ToolchainTest(unittest.TestCase):

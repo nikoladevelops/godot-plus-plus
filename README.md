@@ -239,12 +239,13 @@ as Godot's web export templates:
 
 | Godot | Emscripten |
 |---|---|
-| 4.5, 4.6, 4.7 | 4.0.11 |
+| 4.5 | 4.0.10 |
+| 4.6, 4.7 | 4.0.20 |
 | 4.8 | 6.0.12 |
 
 ```sh
 git clone https://github.com/emscripten-core/emsdk.git ~/emsdk && cd ~/emsdk
-./emsdk install 4.0.11 && ./emsdk activate 4.0.11
+./emsdk install 4.0.20 && ./emsdk activate 4.0.20   # the version for your Godot (table above)
 cd <your project> && python setup.py build-web     # finds ~/emsdk by itself, or: source ~/emsdk/emsdk_env.sh
 python setup.py export-web                          # exports test_project and opens it in your browser
 ```
