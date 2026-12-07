@@ -101,13 +101,17 @@ def pe(arch: str) -> bytes:
     return bytes(b)
 
 
-def macho(arch: str, platform: int, minos: str, install_name: str) -> bytes:
-    """A minimal 64-bit Mach-O dylib: LC_ID_DYLIB + LC_BUILD_VERSION."""
+def macho(arch: str, platform: int, minos: str, install_name: str, old_style: bool = False) -> bytes:
+    """A minimal 64-bit Mach-O dylib: LC_ID_DYLIB + LC_BUILD_VERSION (or, like the linker for
+    a macOS target below 10.14, LC_VERSION_MIN_MACOSX)."""
     name = install_name.encode() + b"\0"
     name += b"\0" * (-len(name) % 8)
     id_cmd = struct.pack("<IIIIII", 0xD, 24 + len(name), 24, 0, 0, 0) + name
     major, minor = (int(x) for x in minos.split("."))
-    build = struct.pack("<IIIIII", 0x32, 24, platform, (major << 16) | (minor << 8), 0, 0)
+    if old_style:
+        build = struct.pack("<IIII", 0x24 if platform == 1 else 0x25, 16, (major << 16) | (minor << 8), 0)
+    else:
+        build = struct.pack("<IIIIII", 0x32, 24, platform, (major << 16) | (minor << 8), 0, 0)
     header = struct.pack("<IIIIIIII", 0xFEEDFACF, MACHO_CPU[arch], 0, 6, 2, len(id_cmd) + len(build), 0, 0)
     return header + id_cmd + build
 
@@ -161,7 +165,10 @@ class PackageCheckTest(unittest.TestCase):
         name = apple_helpers.framework_install_name(binary)
         if platform == "macos":
             data = fat(
-                [("x86_64", macho("x86_64", 1, self.macos_min, name)), ("arm64", macho("arm64", 1, "11.0", name))]
+                [
+                    ("x86_64", macho("x86_64", 1, self.macos_min, name, old_style=True)),
+                    ("arm64", macho("arm64", 1, "11.0", name)),
+                ]
             )
             min_version = self.macos_min
         else:
