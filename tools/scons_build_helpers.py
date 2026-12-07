@@ -12,17 +12,52 @@ if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import os
+import re
 import shutil
 from typing import Any
-
-from tools.paths import get_plugin_dir
 
 from tools.config_manager import config
 from tools.git_helpers import (
     check_godot_cpp_submodule_initialized,
     initialize_current_submodule_version,
 )
-from tools.paths import BUILD_PROFILES_DIR
+from tools.paths import BUILD_PROFILES_DIR, get_plugin_dir
+
+
+def running_in_ci() -> bool:
+    """True on CI runners (GitHub sets CI=true). CI=false / 0 / empty is a local build."""
+    return os.environ.get("CI", "").strip().lower() not in ("", "0", "false", "no", "off")
+
+
+def manifest_compatibility_minimum(manifest: Path | None = None) -> str:
+    """compatibility_minimum of the plugin's .gdextension manifest ('' when unreadable)."""
+    from tools.paths import get_gdextension_file_path
+
+    path = manifest or get_gdextension_file_path()
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return ""
+    m = re.search(r'(?m)^\s*compatibility_minimum\s*=\s*"([^"]+)"', text)
+    return m.group(1) if m else ""
+
+
+def check_manifest_matches_godot_version(godot_version: str, manifest: Path | None = None) -> None:
+    """config.json's godotVersion and the manifest's compatibility_minimum must name the same
+    Godot (major.minor): the build targets one, the package check and Godot read the other."""
+    shipped = manifest_compatibility_minimum(manifest)
+    if not godot_version or not shipped:
+        return
+
+    def major_minor(v: str) -> str:
+        return ".".join(re.findall(r"\d+", v)[:2])
+
+    if major_minor(godot_version) != major_minor(shipped):
+        raise SystemExit(
+            f"config.json targets Godot {godot_version}, but the .gdextension manifest says "
+            f'compatibility_minimum = "{shipped}". Pick the version with setup.py > Change Godot '
+            "Target Version (it updates both), or fix the one that is wrong."
+        )
 
 
 def find_sources(dirs: list[str], exts: list[str]) -> list[str]:

@@ -199,7 +199,7 @@ def build_apple_framework(
     bundle_id_prefix: str,
     sources: list[Any],
     build_target: str,
-) -> tuple[Any, Any]:  # noqa: E501
+) -> tuple[Any, Any]:
     """Builds the macOS .framework or iOS .xcframework. No shell strings, so spaces in paths are fine."""
     if not build_target:
         raise ValueError("The build target parameter is required.")

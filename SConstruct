@@ -8,14 +8,16 @@ from tools.gdextension_file_helper import (
 )
 from tools.paths import DOCS_SOURCE_DIR
 from tools.scons_build_helpers import (
+    check_manifest_matches_godot_version,
     find_sources,
     get_library_filename,
     get_target_install_dir,
+    running_in_ci,
     setup_build_environment,
     verify_godot_cpp_submodule,
 )
 
-is_being_ran_in_ci_github_actions_workflow = bool(os.environ.get("CI"))
+is_being_ran_in_ci_github_actions_workflow = running_in_ci()
 
 # Synchronize the master .gdextension manifest to active project target (skipped on CI runners)
 if not is_being_ran_in_ci_github_actions_workflow:
@@ -26,6 +28,10 @@ else:
 # Base Configuration Setup
 libname = config.getPluginName()
 godot_version = config.getGodotVersion()
+
+# config.json's Godot version decides the API, the Apple minimums and (through the
+# version menu) the manifest's compatibility_minimum: refuse a hand edit that split them.
+check_manifest_matches_godot_version(godot_version)
 
 # Automatically inject config.json Godot Target version into SCons arguments so godot-cpp picks it up natively
 # (for CI runners that call "scons" without providing the actual target Godot API version)
@@ -111,11 +117,8 @@ else:
 # Final Target Installation (Skipped on CI runners since we package from root bin/)
 if not is_being_ran_in_ci_github_actions_workflow:
     install_dir = get_target_install_dir(env)
-    if env['platform'] in ['macos', 'ios']:
-        # install_source is a .framework/.xcframework directory bundle: use InstallDir.
-        copy = env.InstallDir(str(install_dir), source=install_source)
-    else:
-        copy = env.Install(str(install_dir), source=install_source)
+    # Install copies a .framework / .xcframework folder too (after it is built, again on change).
+    copy = env.Install(str(install_dir), source=install_source)
     Default([library, copy])
 else:
     print("Skipping target project installation (CI/Runner environment detected).")
