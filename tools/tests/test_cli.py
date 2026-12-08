@@ -86,3 +86,25 @@ class PythonVersionTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PipedOutputOrderTest(unittest.TestCase):
+    def test_lines_printed_before_a_tool_stay_before_its_output(self) -> None:
+        # A pipe (CI logs, agents) block-buffers Python's stdout: a header printed
+        # before a tool ran came out after the tool's own output.
+        import subprocess
+        import sys
+
+        from tools.tests.helpers import ROOT
+
+        code = (
+            "from tools.scons_helpers import run_tool_script\n"
+            "print('HEADER-BEFORE-TOOL')\n"
+            "run_tool_script('format_code.py', ['--help'])\n"
+        )
+        out = subprocess.run(
+            [sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, timeout=60, check=True
+        ).stdout
+        self.assertIn("HEADER-BEFORE-TOOL", out)
+        self.assertIn("usage:", out)
+        self.assertLess(out.index("HEADER-BEFORE-TOOL"), out.index("usage:"), out)
