@@ -68,6 +68,27 @@ class ExportTestProjectTest(unittest.TestCase):
         self.assertIn("test_project/main.gd", files)
         self.assertTrue(all(n.startswith("test_project/") for n in files))
 
+    def test_the_project_license_ships_and_a_placeholder_name_warns(self) -> None:
+        self.write("LICENSE", "MIT License\n\nCopyright (c) 2026 Your Name\n")
+        with mock.patch("builtins.print") as out:
+            problems, files = self.export([])
+        self.assertEqual(problems, [], "a placeholder never fails the export")
+        own = "the project's own LICENSE wins over the repository's"
+        self.assertIn("Your Name", files["test_project/LICENSE"], own)
+        printed = "\n".join(str(c.args[0]) for c in out.call_args_list)
+        self.assertIn('LICENSE still says "Your Name"', printed)
+
+    def test_the_repository_never_ignores_the_project_license(self) -> None:
+        # The zip holds git-tracked files only: an ignore rule for addon licenses once hid
+        # test_project/LICENSE, so it never shipped.
+        import subprocess
+
+        from tools.tests.helpers import ROOT
+
+        for rel in ("test_project/LICENSE", "test_project/addons/gut/LICENSE.md"):
+            ignored = subprocess.run(["git", "check-ignore", "-q", rel], cwd=ROOT, check=False).returncode == 0
+            self.assertFalse(ignored, f"{rel} is git-ignored, so the test project zip leaves it out")
+
     def test_an_excluded_editor_plugin_leaves_project_godot(self) -> None:
         _, files = self.export(["tests/", "addons/gut/"])
         text = files["test_project/project.godot"]

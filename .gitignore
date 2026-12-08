@@ -28,8 +28,9 @@ compile_commands.json
 # Ignore files generated for documentation
 /gen/
 
-# Ignore inner license files (could be added when testing full_plugin_compilation zip)
-test_project/**/LICENSE*
+# Ignore license files inside addons (an unzipped release zip brings its own); the test
+# project's own test_project/LICENSE ships in the test project zip.
+test_project/addons/**/LICENSE*
 # ...but GUT's MIT license ships with GUT (its notice must stay with the code).
 !test_project/addons/gut/LICENSE.md
 
