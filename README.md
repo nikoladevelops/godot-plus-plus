@@ -199,6 +199,8 @@ Every command runs without the menu and never waits for input (scripts, CI, AI a
 | `python setup.py test` | Every GUT suite headless, each file in its own Godot process. A file fails on a failed assert, an unexpected error or warning, a leaked object/RID/resource, an orphan node or a script error. `--suite <name>`, `--full`, `--changed-only`, `--report`. |
 | `python setup.py self-test` | Proves the harness still works: a canary that must pass, canaries for failures, error mismatches and leaks that must be caught. |
 | `python setup.py test-tools` | The template's own tool tests (any OS). |
+| `python setup.py load-check [--export <preset>]` | Proves Godot loads the plugin and can call it: a fresh project in the editor and as a game, optionally exported and run (`--browser` for the web). |
+| `python setup.py install-templates linux web` | Installs Godot's export templates for some platforms only (a fraction of the 1.3 GB download). |
 | `python setup.py install-gut [--godot 4.5]` | Installs the GUT release that runs on your Godot (the tests stop with this command when the installed one does not). |
 | `python setup.py editor-smoke` | A throwaway copy of the test project in a headless editor runs the `@tool` probes in `test_project/tests/editor_smoke/` (editor-only code, and the class reference showing your docs). |
 | `python setup.py probe -c 'probe("price", ItemData.new().price)'` | Ask the engine and your built plugin a question; prints the answer and every error it caused. |
@@ -301,6 +303,14 @@ page). Godot's web export templates must be installed (Editor > Manage Export Te
   `python setup.py install-gut` (the GUT for your Godot; `--godot 4.5` for another one). Easy Setup does it for
   you. The tests need Godot 4.5 or newer; a plugin that targets an older Godot is tested on 4.5+.
 - **Editor-only code** gets a probe in `test_project/tests/editor_smoke/`.
+- **Does Godot really load it?** `python setup.py load-check` copies a fresh, empty Godot project
+  (`tools/runtime_check/`) with your built plugin, opens it in a headless Godot editor and runs its scene,
+  which calls the plugin and prints `Plugin successfully loaded on <OS>, <arch>, Godot <version>: <plugin>`.
+  It fails on a missing line, any error or warning, a crash or leaked objects. `--export Linux` (or `Web`,
+  `Android`, ... with `--browser` for the web and a connected device or emulator for Android) exports that
+  project with Godot's export templates and runs the exported game too; `python setup.py install-templates
+  linux web` installs only the templates you need. The line comes from the load check class in
+  `src/register_types.cpp`: **keep it** (it is internal, never shown in the editor, and costs nothing).
 - **Leaks:** every test file runs with Godot's exit leak report; a leaked object, RID or resource fails the file.
 - **Memory errors:** `python setup.py sanitize` runs the suites under AddressSanitizer and UBSan (Linux + GCC)
   and reports use-after-free, overflows and bad casts with file and line. Valgrind and fuzzing instructions are
@@ -309,8 +319,15 @@ page). Godot's web export templates must be installed (Editor > Manage Export Te
   format check; the tool tests on Linux, Windows and macOS (and Python 3.10); the plugin built and tested on
   Linux (GCC), Windows (MSVC) and macOS (Clang) on the Godot versions your target calls for, picked on every
   run: the newest release of your target version, the newest stable Godot and the newest beta or release
-  candidate (a new Godot joins the day it is out; **Run workflow** takes an exact list too); web builds; portability, GNU-unique-symbol, editor smoke and release-library
-  checks on Linux; sanitizers weekly.
+  candidate (a new Godot joins the day it is out; **Run workflow** takes an exact list too), each with the load
+  check; web builds; portability, GNU-unique-symbol, editor smoke and release-library checks on Linux;
+  sanitizers weekly.
+- **The runtime check** (`build-plugin.yml`, after the plugin zip is built): the zip you would ship goes into the
+  fresh project, which is exported and **run** on every platform and on each of those Godot versions: Linux and
+  Windows (x86_64 and arm64 runners) and macOS as desktop games (Linux also in a window with real rendering),
+  the web build in headless Chromium (threaded and not), Android in an emulator; the iOS export is compiled with
+  Xcode. A plugin that fails to load anywhere fails the run, with the game's output in the log, and no release
+  is made.
 
 ---
 
@@ -489,7 +506,8 @@ The workflow can publish the release itself, so you never download and re-upload
   at once. A tag that does not exist yet is created at the commit you built.
 
 A tag with a `-` (`v1.1.0-beta1`) becomes a pre-release. Running it again for a tag that already has a release
-replaces that release's zips. If any platform fails, no release is made. The release is made with the
+replaces that release's zips. If any platform fails to build, or the runtime check fails anywhere, no release is
+made. The release is made with the
 workflow's own token (`contents: write` on the final job only), so nothing has to be set up.
 
 A local zip of what you built on this machine: `python setup.py export` (always `reloadable = false`). Before
@@ -506,6 +524,8 @@ you ship, run `python setup.py check` and, on Linux, `python setup.py sanitize` 
 | Use Cache | on | Reuses compiled files from the last run (see below). |
 | Export the test project zip | on | Also uploads `test_project_unzip_me`. |
 | Clear All Cache | off | Deletes every cache of the repository first, so this run compiles from scratch. |
+| Runtime check | on | Exports a fresh game with the zip for every platform and runs it (see Testing). |
+| Runtime check Godot versions | empty | Exact Godot releases for the runtime check (`4.7.2-stable,4.8-rc3`); empty picks them from your target. |
 | Release tag | empty | Attaches both zips to the GitHub release of this tag (see above). Empty: no release. |
 | Release as a draft | on | The new release waits on the Releases page for you to publish it. |
 
@@ -515,7 +535,7 @@ What to expect:
   side; the whole Godot API is compiled while no build profile is selected). Later runs take the unchanged
   files from the cache and are much faster.
 - **Downloads.** `finished_unzip_me` (the plugin) and `test_project_unzip_me` are on the run's **Summary**
-  page for one day: download them right after the run.
+  page for seven days.
 - **Logs stay short.** Each build step prints its progress, its warnings and, when it fails, the compiler
   errors. The whole compiler output of a failed build is the `build-log-<platform>` download on the Summary page.
 - **The cache.** One per platform and branch (`.scons-cache`, GitHub > Actions > **Caches**). It holds only the

@@ -1,5 +1,6 @@
 # GDExtension Setup and Template Manager by @realNikich
 """Main menu (setup.py): pick a category, run a tool. Run: python setup.py"""
+
 from __future__ import annotations
 
 import sys
@@ -44,7 +45,10 @@ SUBMENUS: Final[dict[str, Submenu]] = {
             ("Compile Plugin Release Build", "compile_release_build.py"),
             ("Build For Another Platform (web, Android, Windows, macOS...)", "build.py"),
             ("Check A Linux Build Runs On Other Machines (glibc, CPU level)", "check_binary.py"),
-            ("Select Build Profile (none = whole Godot API; a profile only shrinks the binary)", "select_build_profile.py"),  # noqa: E501
+            (
+                "Select Build Profile (none = whole Godot API; a profile only shrinks the binary)",
+                "select_build_profile.py",
+            ),  # noqa: E501
             ("Edit A Build Profile's Classes (does not select it)", "edit_build_profile.py"),
             ("Change LTO Mode For Release Builds", "change_lto_mode.py"),
             ("Toggle Editor Build Target", "toggle_editor_target.py"),
@@ -64,6 +68,7 @@ SUBMENUS: Final[dict[str, Submenu]] = {
         ],
     },
 }
+
 
 def get_active_path_version() -> str:
     """Helper to find the version tag of the currently active Godot path."""
@@ -133,10 +138,10 @@ def run_quick_setup_wizard() -> None:
         print("\nWizard cancelled.")
         return
     proceed = answer.strip().lower()
-    if proceed in ('q', 'n', 'no'):
+    if proceed in ("q", "n", "no"):
         print("Wizard cancelled.")
         return
-    if proceed not in ('', 'y', 'yes'):
+    if proceed not in ("", "y", "yes"):
         print("Wizard cancelled (enter 'y' or press Enter to start).")
         return
 
@@ -249,7 +254,10 @@ CLI_COMMANDS: Final[dict[str, tuple[str, str]]] = {
     "api": ("api_lookup.py", "the real Godot API of your target version: api Node2D, api --search mouse"),
     "new-class": ("new_class.py", "write, register and test a new C++ class: new-class Weapon --base Resource"),
     "doctor": ("doctor.py", "what is installed and missing, with the fix for each (--platform web|android|...|all)"),
-    "easy-setup": ("easy_setup.py", "fresh clone -> configured, built and tested (finds Godot, newest stable godot-cpp)"),  # noqa: E501
+    "easy-setup": (
+        "easy_setup.py",
+        "fresh clone -> configured, built and tested (finds Godot, newest stable godot-cpp)",
+    ),  # noqa: E501
     "build": ("build.py", "build for any platform: --release, --platform web|android|..., --arch, --debug-symbols"),
     "build-web": ("build.py", "debug web build (checks the Emscripten version Godot needs; --threads no, --release)"),
     "build-debug": ("compile_debug_build.py", "compile the debug library (editor + tests)"),
@@ -260,6 +268,11 @@ CLI_COMMANDS: Final[dict[str, tuple[str, str]]] = {
     "run": ("run_godot.py", "run test_project's main scene, the game (prints the pid for a debugger)"),
     "test": ("run_tests.py", "run the GUT suites headless, leak-checked (--suite <x>, --full, --list...)"),
     "test-tools": ("tests/run_tool_tests.py", "the template's own tool tests (python unittest, any OS)"),
+    "install-templates": (
+        "export_templates.py",
+        "install Godot's export templates for some platforms only (linux web ...)",
+    ),
+    "load-check": ("load_check.py", "prove Godot loads the plugin and calls it (editor, game, --export <preset>)"),
     "install-gut": ("gut_versions.py", "install the GUT release that runs on your Godot (--godot 4.5, --check)"),
     "self-test": ("run_tests.py", "prove the test harness still catches failures and leaks"),
     "release-tests": ("run_release_tests.py", "run the suites against the release library (Linux)"),
@@ -268,7 +281,10 @@ CLI_COMMANDS: Final[dict[str, tuple[str, str]]] = {
     "sanitize": ("run_sanitizer_tests.py", "the suites under ASan + UBSan (Linux, GCC/Clang)"),
     "format": ("format_code.py", "clang-format src/ (--check to only verify)"),
     "portability": ("check_portability.py", "what only MSVC / Clang reject, caught on any OS"),
-    "docs": ("docs.py", "class reference: build, regenerate doc_classes/, list undocumented, rebuild, verify (--check)"),  # noqa: E501
+    "docs": (
+        "docs.py",
+        "class reference: build, regenerate doc_classes/, list undocumented, rebuild, verify (--check)",
+    ),  # noqa: E501
     "link-godot": ("link_godot.py", "give the selected Godot a stable path (.godot-bin/) for the editor debuggers"),
     "update-template": ("update_template.py", "update the template's tools to the newest Godot++ (your code is kept)"),
     "check-binary": ("check_binary.py", "will a built Linux library run on other machines? (glibc + CPU level)"),
@@ -293,6 +309,7 @@ CHECK_STEPS: Final[list[tuple[str, list[str]]]] = [
     ("run_tests.py", ["--self-test"]),
     ("run_tests.py", []),
     ("run_editor_smoke.py", []),
+    ("load_check.py", []),
 ]
 
 
@@ -300,7 +317,7 @@ def print_cli_help() -> None:
     print("Usage: python setup.py [command] [arguments]   (no command = the interactive menu)\n")
     for name, (_, text) in CLI_COMMANDS.items():
         print(f"  {name:<14} {text}")
-    print(f"  {'check':<14} every local gate: format, portability, build, self-test, suites, editor smoke")
+    print(f"  {'check':<14} every local gate: format, portability, build, self-test, suites, editor smoke, load check")
 
 
 # Arguments of the commands whose tool has no argument parser of its own.

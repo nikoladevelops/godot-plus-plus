@@ -152,6 +152,8 @@ jobs:
         run: python tools/run_tests.py --self-test
       - name: Full suite (debug library)
         run: python tools/run_tests.py --report
+      - name: Load check (a fresh project loads the plugin, in the editor and in a game)
+        run: python tools/load_check.py
       - name: "No GNU unique symbols (they pin the library: Orphan StringName leaks)"
         if: runner.os == 'Linux'
         shell: bash

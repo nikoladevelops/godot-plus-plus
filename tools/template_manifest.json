@@ -15,6 +15,7 @@
     "tools/*.py",
     "tools/template_manifest.json",
     "tools/tests/*.py",
+    "tools/runtime_check/**",
     ".github/scripts/*",
     ".github/workflows/tests.yml",
     ".github/workflows/build-plugin.yml",

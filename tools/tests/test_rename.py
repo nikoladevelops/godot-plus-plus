@@ -57,6 +57,10 @@ class RenameTest(unittest.TestCase):
         self.assertIn('entry_symbol = "my_shiny_plugin_init"', manifest.read_text(encoding="utf-8"))
         self.assertIn("reloadable = false", manifest.read_text(encoding="utf-8"), "the rename keeps hot reload off")
         self.assertIn("my_shiny_plugin_init(", (self.root / "src/register_types.cpp").read_text(encoding="utf-8"))
+        register = (self.root / "src/register_types.cpp").read_text(encoding="utf-8")
+        self.assertIn("class PluginLoadCheck_my_shiny_plugin : public Object", register, "the load check follows")
+        self.assertIn('Engine.get_singleton("PluginLoadCheck_my_shiny_plugin")', register)
+        self.assertNotIn("PluginLoadCheck_plugin_name", register)
         self.assertTrue((self.root / "test_project/addons/my_shiny_plugin/my_shiny_plugin.gdextension").exists())
         self.assertFalse((self.root / "test_project/addons/plugin_name").exists(), "the old addon folder is gone")
         self.assertEqual(

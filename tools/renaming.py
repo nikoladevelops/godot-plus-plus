@@ -202,8 +202,11 @@ def edit_file_with_subs(path: str, subs: Sequence[tuple[str, str, int]]) -> None
 
 
 def edit_register_types(path: str, new_name: str) -> None:
-    """Points the GDExtension entry symbol at the new plugin name."""
-    subs = [(r"(GDExtensionBool GDE_EXPORT )\w+(_init\s*\()", r"\1" + new_name.lower() + r"\2", re.IGNORECASE)]
+    """Points the GDExtension entry symbol and the load check class at the new plugin name."""
+    subs = [
+        (r"(GDExtensionBool GDE_EXPORT )\w+(_init\s*\()", r"\1" + new_name.lower() + r"\2", re.IGNORECASE),
+        (r"\bPluginLoadCheck_\w+", "PluginLoadCheck_" + new_name.lower(), 0),
+    ]
     edit_file_with_subs(path, subs)
 
 

@@ -97,6 +97,16 @@ class UpdateTemplateTest(unittest.TestCase):
         write(self.project, ".gitignore", "test_project/addons/**/LICENSE*\ntools/config.local.json\n")
         self.assertEqual(update_template.project_notes(self.project, self.template), [])
 
+    def test_project_notes_ask_for_the_load_check_in_register_types(self) -> None:
+        git("init", "-q", cwd=self.project)
+        write(self.project, ".gitignore", "tools/config.local.json\n")
+        write(self.project, "src/register_types.cpp", "GDREGISTER_CLASS(Turret)\n")
+        notes = update_template.project_notes(self.project, self.template)
+        self.assertEqual(len(notes), 1, notes)
+        self.assertIn("PluginLoadCheck_", notes[0])
+        write(self.project, "src/register_types.cpp", "class PluginLoadCheck_turret : public Object {};\n")
+        self.assertEqual(update_template.project_notes(self.project, self.template), [])
+
     def test_plan(self) -> None:
         plan = update_template.make_plan(self.project, self.template)
         self.assertEqual(plan.update, ["setup.py", "tools/a.py"])

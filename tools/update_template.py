@@ -153,7 +153,8 @@ def project_notes(project: Path, template: Path) -> list[str]:
     """Files of the user's that a newer template expects: the test project's license (it
     ships in the test project zip), a .gitignore that hides it (the zip takes tracked
     files only; templates before 2026-12 ignored every LICENSE under test_project/) or
-    that does not ignore tools/config.local.json (this computer's Godot paths)."""
+    that does not ignore tools/config.local.json (this computer's Godot paths), and a
+    src/register_types.cpp without the load check CI's runtime check calls."""
     notes: list[str] = []
     in_git = (project / ".git").exists()
     rel = "test_project/LICENSE"
@@ -168,6 +169,13 @@ def project_notes(project: Path, template: Path) -> list[str]:
                 f".gitignore hides {rel}, so the test project zip leaves it out: replace the line "
                 "test_project/**/LICENSE* with test_project/addons/**/LICENSE*"
             )
+    register = project / "src" / "register_types.cpp"
+    if register.is_file() and "PluginLoadCheck_" not in register.read_text(encoding="utf-8", errors="replace"):
+        notes.append(
+            "src/register_types.cpp has no load check: CI's runtime check and `python setup.py load-check` "
+            "call it. Copy the PluginLoadCheck_<plugin> class and its registration from the template's "
+            "src/register_types.cpp (rename plugin_name to your plugin's name)"
+        )
     local = "tools/config.local.json"
     if in_git and git("check-ignore", "-q", local, cwd=project).returncode != 0:
         notes.append(

@@ -215,13 +215,21 @@ def check_request(name: str, base: str, root: Path, lookup: Lookup) -> str | Non
 
 
 def add_registration(text: str, cls: NewClass) -> str:
-    # The block of #include "..." lines, kept sorted the way clang-format sorts it.
-    block = re.search(r'(?:^#include "[^"]+"\n)+', text, flags=re.M)
-    if not block:
+    # The block of the classes' #include "..." lines (not register_types.hpp's own line),
+    # kept sorted the way clang-format sorts it.
+    blocks = list(re.finditer(r'(?:^#include "[^"]+"\n)+', text, flags=re.M))
+    classes = [b for b in blocks if any('"register_types.hpp"' not in line for line in b.group(0).splitlines())]
+    block = (classes or blocks or [None])[0]
+    if block is None:
         raise ValueError(f'{REGISTER}: no #include "..." line to add {cls.include_line} next to.')
     lines = sorted(block.group(0).splitlines() + [cls.include_line])
     text = text[: block.start()] + "\n".join(lines) + "\n" + text[block.end() :]
-    registers = list(re.finditer(r"^\s*GDREGISTER(?:_[A-Z_]+)?_CLASS\([^)]*\)\n", text, flags=re.M))
+    # After the last class registration: never inside the load check's lines.
+    registers = [
+        m
+        for m in re.finditer(r"^\s*GDREGISTER(?:_[A-Z_]+)?_CLASS\([^)]*\)\n", text, flags=re.M)
+        if "PluginLoadCheck_" not in m.group(0)
+    ]
     if not registers:
         raise ValueError(f"{REGISTER}: no GDREGISTER_CLASS line to add {cls.register_line.strip()} after.")
     at = registers[-1].end()
