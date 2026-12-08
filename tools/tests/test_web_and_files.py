@@ -83,7 +83,37 @@ class ConfigTest(unittest.TestCase):
         shipped = json.loads((Path(__file__).resolve().parents[1] / "config.json").read_text(encoding="utf-8"))
         self.assertIs(shipped["reloadable"], False)
         self.assertEqual(shipped["selectedBuildProfile"], "none")
-        self.assertEqual(shipped["godotActivePath"], "", "no personal path in the template")
+        for key in ("godotActivePath", "savedGodotPaths"):
+            self.assertNotIn(key, shipped, "this machine's Godot lives in config.local.json, never the committed file")
+
+    def test_this_machines_godot_stays_out_of_the_committed_config(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "config.json"
+            cfg = _PluginConfig(path)
+            cfg.addSavedGodotPath("/home/ada/godot", "4.7")
+            cfg.setGodotActivePath("/home/ada/godot")
+            cfg.setGodotVersion("4.6")
+            shared = json.loads(path.read_text(encoding="utf-8"))
+            self.assertNotIn("/home/ada/godot", path.read_text(encoding="utf-8"))
+            self.assertEqual(shared["godotVersion"], "4.6", "shared settings stay in config.json")
+            local = json.loads((Path(tmp) / "config.local.json").read_text(encoding="utf-8"))
+            self.assertEqual(local["godotActivePath"], "/home/ada/godot")
+            again = _PluginConfig(path)
+            self.assertEqual(again.getGodotActivePath(), "/home/ada/godot")
+            self.assertEqual(again.getSavedGodotPaths(), [{"path": "/home/ada/godot", "version": "4.7"}])
+
+    def test_an_old_config_with_paths_moves_them_out_on_the_next_save(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "config.json"
+            path.write_text(
+                json.dumps({"godotActivePath": "/usr/bin/godot", "savedGodotPaths": [], "godotVersion": "4.5"}),
+                encoding="utf-8",
+            )
+            cfg = _PluginConfig(path)
+            self.assertEqual(cfg.getGodotActivePath(), "/usr/bin/godot", "an old config still finds its Godot")
+            cfg.setGodotVersion("4.5")
+            self.assertNotIn("godotActivePath", json.loads(path.read_text(encoding="utf-8")))
+            self.assertEqual(_PluginConfig(path).getGodotActivePath(), "/usr/bin/godot")
 
 
 class ReloadableTest(unittest.TestCase):

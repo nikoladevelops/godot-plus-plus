@@ -1,4 +1,11 @@
-"""Reads/writes tools/config.json. Run: imported by every tool, never directly."""
+"""Reads/writes tools/config.json. Run: imported by every tool, never directly.
+
+tools/config.json is committed: what every clone of the plugin shares (name, target
+version, build settings). This machine's Godot (`godotActivePath`, `savedGodotPaths`)
+goes to tools/config.local.json, which git ignores: a teammate's setup never changes
+the committed file, and nobody's paths reach the repository. An old config.json that
+still holds them is read as before and loses them on the next save.
+"""
 
 from __future__ import annotations
 
@@ -39,6 +46,10 @@ class PluginConfigData(TypedDict, total=False):
     extraProjectFolders: list[str]
 
 
+LOCAL_KEYS = ("godotActivePath", "savedGodotPaths")
+LOCAL_FILE_NAME = "config.local.json"
+
+
 def _get_config_path() -> Path:
     """Return CONFIG_PATH without creating an import cycle."""
     # Keep tools.paths as the single source of truth for paths
@@ -50,6 +61,7 @@ def _get_config_path() -> Path:
 class _PluginConfig:
     def __init__(self, config_path: Path | None = None) -> None:
         self.config_path: Path = config_path if config_path is not None else _get_config_path()
+        self.local_path: Path = self.config_path.with_name(LOCAL_FILE_NAME)
 
         # Use cast for empty list so Pyright knows it is list[SavedPathEntry] not list[Unknown]
         # NOTE: defaults match shipped tools/config.json (no build profile = the
@@ -89,9 +101,37 @@ class _PluginConfig:
                 # Merge over defaults so missing keys (old configs) never KeyError.
                 merged: PluginConfigData = cast(PluginConfigData, {**self.data, **loaded})
                 self.data = merged
+            self._read_local()
         except (json.JSONDecodeError, OSError, UnicodeDecodeError) as e:
             print(f"Warning: config.json corrupt ({e}), recreating defaults.", file=sys.stderr)
             self._save_config()
+
+    def _read_local(self) -> None:
+        """This machine's keys from config.local.json (they win over an old config.json)."""
+        try:
+            local = json.loads(self.local_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+            return
+        if isinstance(local, dict):
+            for key in LOCAL_KEYS:
+                if key in local:
+                    self.data[key] = local[key]  # type: ignore[literal-required]
+
+    @staticmethod
+    def _write_json(path: Path, data: dict[str, object]) -> None:
+        # Tmp file per process, so menu + SCons never share one.
+        tmp_path = path.with_name(path.name + f".{os.getpid()}.tmp")
+        try:
+            with open(tmp_path, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2)
+                f.write("\n")
+            tmp_path.replace(path)
+        finally:
+            try:
+                if tmp_path.exists():
+                    tmp_path.unlink()
+            except OSError:
+                pass
 
     def _save_config(self) -> None:
         """Saves config through a tmp file + replace, so a crash never leaves half JSON."""
@@ -99,23 +139,16 @@ class _PluginConfig:
         if "\\" in str(self.config_path) and not self.config_path.is_absolute():
             print(f"Warning: refusing to write config to weird path: {self.config_path!r}", file=sys.stderr)
             return
+        data: dict[str, object] = dict(self.data)
+        shared = {k: v for k, v in data.items() if k not in LOCAL_KEYS}
+        local = {k: data[k] for k in LOCAL_KEYS if k in data}
         try:
             self.config_path.parent.mkdir(parents=True, exist_ok=True)
-            # Tmp file per process, so menu + SCons never share one.
-            tmp_path = self.config_path.with_name(self.config_path.name + f".{os.getpid()}.tmp")
-            with open(tmp_path, "w", encoding="utf-8") as f:
-                json.dump(self.data, f, indent=2)
-                f.write("\n")
-            tmp_path.replace(self.config_path)
+            self._write_json(self.config_path, shared)
+            if self.local_path.exists() or any(local.values()):
+                self._write_json(self.local_path, local)
         except OSError as e:
             print(f"Error: could not save config.json: {e}", file=sys.stderr)
-        finally:
-            try:
-                leftover = self.config_path.with_name(self.config_path.name + f".{os.getpid()}.tmp")
-                if leftover.exists():
-                    leftover.unlink()
-            except (OSError, NameError):
-                pass
 
     def reload(self) -> None:
         """Reload configuration from disk into memory."""

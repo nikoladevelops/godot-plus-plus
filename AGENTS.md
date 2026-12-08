@@ -566,7 +566,8 @@ existed: `python <template checkout>/tools/update_template.py --project <your pr
   (vendored GUT, MIT; `python setup.py install-gut` swaps in the release for
   another Godot: `tools/gut_versions.py` holds the measured table).
 - `SConstruct` options by hand (the tools set them through `tools/config.json`).
-- Personal paths in `tools/config.json` (`godotActivePath`, `savedGodotPaths`).
+- `tools/config.local.json` (this computer's Godot paths: `godotActivePath`,
+  `savedGodotPaths`; git-ignored, never in the committed `tools/config.json`).
 - Never open the real `test_project` with a scene argument (headless or not):
   the editor saves that scene as open and reopens it next time.
 

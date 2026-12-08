@@ -1,8 +1,6 @@
 {
   "pluginName": "plugin_name",
   "godotVersion": "4.7",
-  "godotActivePath": "",
-  "savedGodotPaths": [],
   "godotProjectFolder": "",
   "ltoMode": "none",
   "selectedBuildProfile": "none",

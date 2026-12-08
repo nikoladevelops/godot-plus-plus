@@ -411,8 +411,9 @@ Submenu: Advanced & Workflow Options
   5. Tutorials And Help With Godot C++
 ```
 
-Every setting is saved in `tools/config.json` (committed: it holds no personal paths, so every clone builds the
-same way). Every menu change can be undone from the same menu.
+Every setting is saved in `tools/config.json` (committed: every clone builds the same way). The Godot editors
+you picked on this computer go to `tools/config.local.json`, which git ignores, so nobody's paths reach the
+repository. Every menu change can be undone from the same menu.
 
 ---
 

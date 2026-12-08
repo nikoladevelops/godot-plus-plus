@@ -86,11 +86,15 @@ class UpdateTemplateTest(unittest.TestCase):
         self.assertIn("test_project/LICENSE", notes[0])
         write(self.project, "test_project/LICENSE", "MIT License\n")
         git("init", "-q", cwd=self.project)
-        write(self.project, ".gitignore", "test_project/**/LICENSE*\n")
+        write(self.project, ".gitignore", "test_project/**/LICENSE*\ntools/config.local.json\n")
         notes = update_template.project_notes(self.project, self.template)
         self.assertEqual(len(notes), 1, notes)
         self.assertIn(".gitignore", notes[0])
         write(self.project, ".gitignore", "test_project/addons/**/LICENSE*\n")
+        notes = update_template.project_notes(self.project, self.template)
+        self.assertEqual(len(notes), 1, notes)
+        self.assertIn("tools/config.local.json", notes[0])
+        write(self.project, ".gitignore", "test_project/addons/**/LICENSE*\ntools/config.local.json\n")
         self.assertEqual(update_template.project_notes(self.project, self.template), [])
 
     def test_plan(self) -> None:

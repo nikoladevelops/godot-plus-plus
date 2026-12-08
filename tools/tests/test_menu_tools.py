@@ -42,6 +42,7 @@ IGNORE = shutil.ignore_patterns(
     ".godot-bin",
     "test_results",
     ".template_backup",
+    "config.local.json",
     "*.dblite",
 )
 
@@ -89,7 +90,12 @@ class MenuSandbox:
         return out
 
     def config(self) -> dict[str, object]:
-        return json.loads((self.root / "tools" / "config.json").read_text(encoding="utf-8"))
+        """The settings as the tools read them: config.json, then this machine's config.local.json."""
+        data = json.loads((self.root / "tools" / "config.json").read_text(encoding="utf-8"))
+        local = self.root / "tools" / "config.local.json"
+        if local.exists():
+            data.update(json.loads(local.read_text(encoding="utf-8")))
+        return data
 
     def scons_calls(self) -> list[str]:
         return self.scons_log.read_text(encoding="utf-8").splitlines() if self.scons_log.exists() else []
@@ -213,6 +219,8 @@ class MenuTest(unittest.TestCase):
         out = self.box.menu("1", "2", "p", str(godot), "", "q", "q", "q")
         self.assertIn("does not match target version '4.7'", out, "a version mismatch is pointed out")
         cfg = self.box.config()
+        committed = (self.box.root / "tools" / "config.json").read_text(encoding="utf-8")
+        self.assertNotIn(godot.name, committed, "this machine's Godot never enters the committed config")
         # The tool stores the resolved path (macOS: /var is a link to /private/var).
         self.assertEqual(Path(str(cfg["godotActivePath"])).resolve(), godot.resolve())
         saved = cfg["savedGodotPaths"]

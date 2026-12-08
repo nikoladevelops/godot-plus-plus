@@ -37,7 +37,7 @@ Usage:
     python3 tools/run_tests.py --realtime      # real-time pacing (default: simulated --fixed-fps 60)
     python3 tools/run_tests.py --no-lint       # skip tools/lint_tests.py (not green)
 
-Godot binary: $GODOT_BIN, else tools/config.json "godotActivePath", else `godot`.
+Godot binary: $GODOT_BIN, else "godotActivePath" (tools/config.local.json), else `godot`.
 On Windows use the *_console.exe build (it prints to the pipes the runner reads).
 
 The tests always run in test_project/ (the repository's own harness project),
@@ -114,13 +114,15 @@ def godot_binary() -> str:
     env = os.environ.get("GODOT_BIN")
     if env:
         return env
-    try:
-        with open(os.path.join(REPO_ROOT, "tools", "config.json"), encoding="utf-8") as handle:
-            path = json.load(handle).get("godotActivePath")
-        if path and os.path.exists(path):
-            return path
-    except (OSError, ValueError):
-        pass
+    # This machine's Godot: config.local.json (git-ignored), or an older config.json.
+    for name in ("config.local.json", "config.json"):
+        try:
+            with open(os.path.join(REPO_ROOT, "tools", name), encoding="utf-8") as handle:
+                path = json.load(handle).get("godotActivePath")
+            if path and os.path.exists(path):
+                return path
+        except (OSError, ValueError, AttributeError):
+            pass
     return "godot"
 
 

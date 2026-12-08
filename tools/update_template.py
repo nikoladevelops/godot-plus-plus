@@ -151,22 +151,30 @@ def manifest_notes(project: Path, template: Path) -> list[str]:
 
 def project_notes(project: Path, template: Path) -> list[str]:
     """Files of the user's that a newer template expects: the test project's license (it
-    ships in the test project zip) and a .gitignore that hides it (the zip takes tracked
-    files only; templates before 2026-12 ignored every LICENSE under test_project/)."""
+    ships in the test project zip), a .gitignore that hides it (the zip takes tracked
+    files only; templates before 2026-12 ignored every LICENSE under test_project/) or
+    that does not ignore tools/config.local.json (this computer's Godot paths)."""
+    notes: list[str] = []
+    in_git = (project / ".git").exists()
     rel = "test_project/LICENSE"
-    if not (template / rel).is_file():
-        return []
-    if not (project / rel).is_file():
-        return [
-            f"{rel} is missing: the test project zip ships without a license. Copy the template's "
-            "(MIT) and put your name in it, or add the license you want"
-        ]
-    if (project / ".git").exists() and git("check-ignore", "-q", rel, cwd=project).returncode == 0:
-        return [
-            f".gitignore hides {rel}, so the test project zip leaves it out: replace the line "
-            "test_project/**/LICENSE* with test_project/addons/**/LICENSE*"
-        ]
-    return []
+    if (template / rel).is_file():
+        if not (project / rel).is_file():
+            notes.append(
+                f"{rel} is missing: the test project zip ships without a license. Copy the template's "
+                "(MIT) and put your name in it, or add the license you want"
+            )
+        elif in_git and git("check-ignore", "-q", rel, cwd=project).returncode == 0:
+            notes.append(
+                f".gitignore hides {rel}, so the test project zip leaves it out: replace the line "
+                "test_project/**/LICENSE* with test_project/addons/**/LICENSE*"
+            )
+    local = "tools/config.local.json"
+    if in_git and git("check-ignore", "-q", local, cwd=project).returncode != 0:
+        notes.append(
+            f"add the line {local} to .gitignore: it holds this computer's Godot paths "
+            "(they moved out of the committed tools/config.json)"
+        )
+    return notes
 
 
 def print_plan(plan: Plan) -> None:

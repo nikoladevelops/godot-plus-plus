@@ -284,7 +284,7 @@ class PackageCheckTest(unittest.TestCase):
         self.assertEqual(check_release_package.manifest_warnings(manifest), [])
         text = manifest.read_text(encoding="utf-8").replace(
             "[icons]",
-            '[dependencies]\nios.release = {\n'
+            "[dependencies]\nios.release = {\n"
             '  "./bin/ios/libplugin_name.ios.template_release.single.xcframework": ""\n}\n\n[icons]',
         )
         manifest.write_text(text, encoding="utf-8")
