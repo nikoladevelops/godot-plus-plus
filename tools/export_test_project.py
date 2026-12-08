@@ -189,9 +189,9 @@ def build(addon: Path, out: Path, project: Path, excludes: list[str]) -> list[st
     from tools.check_release_package import print_warnings, template_leftovers
 
     with tempfile.TemporaryDirectory() as tmp:
-        for rel in files:
+        for rel, data in files.items():
             if "/" not in rel and rel.lower().startswith(("readme", "license")):
-                (Path(tmp) / rel).write_bytes(files[rel])
+                (Path(tmp) / rel).write_bytes(data)
         print_warnings(template_leftovers(Path(tmp)), f"{out.name} ({project.name}/)")
     return []
 
