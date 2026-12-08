@@ -284,10 +284,7 @@ def update_plugin_name(new_name: str) -> None:
     except OSError:
         _addon_missing = False
     if _addon_missing:
-        print(
-            f"Note: project addon dir not found ({old_plugin_dir}), continuing with root rename + re-sync.",
-            file=sys.stderr,
-        )
+        print(f"No plugin folder in the Godot project yet ({old_plugin_dir}): the next build makes it.")
     verify_paths_exist([str(root_old_gdextension), str(register_types_path)])
 
     try:

@@ -241,18 +241,29 @@ def remove_line(text: str, line: str) -> str:
 
 
 def create(cls: NewClass, root: Path) -> list[str]:
+    """Writes the class, its registration and (with a test project) its suite. Everything is
+    worked out first, so a registration that cannot be added leaves every file untouched."""
     done: list[str] = []
     register = root / REGISTER
-    register.write_text(add_registration(register.read_text(encoding="utf-8"), cls), encoding="utf-8", newline="\n")
-    done.append(f"registered {cls.name} in {REGISTER}")
-    for rel, text in cls.files.items():
+    registered = add_registration(register.read_text(encoding="utf-8"), cls)
+    tests_dir = root / TESTS_README.parent
+    files = {rel: text for rel, text in cls.files.items() if rel.parts[0] != "test_project" or tests_dir.is_dir()}
+    for rel, text in files.items():
         (root / rel).write_text(text, encoding="utf-8", newline="\n")
         done.append(f"wrote {rel.as_posix()}")
+    register.write_text(registered, encoding="utf-8", newline="\n")
+    done.append(f"registered {cls.name} in {REGISTER}")
     readme = root / TESTS_README
-    readme.write_text(
-        readme.read_text(encoding="utf-8").rstrip("\n") + "\n" + cls.readme_line + "\n", encoding="utf-8", newline="\n"
-    )
-    done.append(f"listed test_{cls.file}.gd in {TESTS_README.as_posix()}")
+    if readme.is_file():
+        readme.write_text(
+            readme.read_text(encoding="utf-8").rstrip("\n") + "\n" + cls.readme_line + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        done.append(f"listed test_{cls.file}.gd in {TESTS_README.as_posix()}")
+    elif not tests_dir.is_dir():
+        missing = tests_dir.relative_to(root).as_posix()
+        done.append(f"no test suite: {missing}/ does not exist (the test harness project)")
     return done
 
 
@@ -275,6 +286,8 @@ def remove(cls: NewClass, root: Path) -> list[str]:
             obj.unlink()
             done.append(f"deleted src/{obj.name}")
     readme = root / TESTS_README
+    if not readme.is_file():
+        return done
     text = readme.read_text(encoding="utf-8")
     kept = "".join(line for line in text.splitlines(keepends=True) if not line.startswith(f"- `test_{cls.file}.gd`"))
     if kept != text:

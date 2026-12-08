@@ -72,6 +72,20 @@ class ProjectTest(unittest.TestCase):
         old = gv.mismatch_message("4.4.1.stable", self.project) or ""
         self.assertIn("older than the test harness supports (Godot 4.5 or newer", old)
 
+    def test_check_without_gut_says_so_and_names_the_fix(self) -> None:
+        import contextlib
+        import io
+        from unittest import mock
+
+        empty = self.project / "elsewhere"
+        empty.mkdir()
+        out = io.StringIO()
+        with mock.patch.object(gv, "PROJECT", empty), contextlib.redirect_stdout(out):
+            code = gv.main(["--check", "--godot", "4.7"])
+        self.assertEqual(code, 1, "no GUT: the tests cannot run")
+        self.assertNotIn("None", out.getvalue())
+        self.assertIn("python setup.py install-gut", out.getvalue())
+
     def test_install_replaces_the_whole_folder_with_the_release(self) -> None:
         gv.install_gut("9.5.0", self.project, gut_zip("9.5.0"))
         gut = self.project / "addons" / "gut"

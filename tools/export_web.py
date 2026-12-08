@@ -35,8 +35,19 @@ from tools.config_manager import config
 from tools.run_tests import godot_binary
 
 ROOT = Path(__file__).resolve().parent.parent
-PROJECT = ROOT / "test_project"
-EXPORT_DIR = PROJECT / "export" / "web"
+
+
+def project() -> Path:
+    """The configured Godot project folder (test_project/ by default)."""
+    from tools.paths import get_godot_project_dir
+
+    return get_godot_project_dir()
+
+
+def export_dir() -> Path:
+    return project() / "export" / "web"
+
+
 PRESET_NAME = "Web (GDExtension)"
 
 
@@ -53,7 +64,7 @@ def web_library(release: bool, threads: bool) -> Path:
     target = "template_release" if release else "template_debug"
     suffix = ".threads" if threads else ""
     name = config.getPluginName()
-    return PROJECT / "addons" / name / "bin" / "web" / f"lib{name}.web.{target}.wasm32{suffix}.single.wasm"
+    return project() / "addons" / name / "bin" / "web" / f"lib{name}.web.{target}.wasm32{suffix}.single.wasm"
 
 
 def find_web_preset(text: str) -> tuple[str, int, str] | None:
@@ -102,7 +113,7 @@ def preset_block(index: int, threads: bool) -> str:
 
 def ensure_preset(threads: bool) -> str:
     """Name of the Web preset to export with; adds one when the project has none."""
-    cfg = PROJECT / "export_presets.cfg"
+    cfg = project() / "export_presets.cfg"
     text = cfg.read_text(encoding="utf-8") if cfg.exists() else ""
     found = find_web_preset(text)
     if found:
@@ -125,6 +136,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--port", type=int, default=8060)
     args = ap.parse_args(sys.argv[1:] if argv is None else argv)
 
+    from tools.paths import godot_project_problem
+
+    problem = godot_project_problem(project())
+    if problem:
+        print(problem)
+        return 2
+    out_dir = export_dir()
     library = web_library(args.release, args.threads)
     if not library.exists():
         print(f"{library.name} is missing: building it now.")
@@ -135,28 +153,29 @@ def main(argv: list[str] | None = None) -> int:
             return 1
 
     preset = ensure_preset(args.threads)
-    EXPORT_DIR.mkdir(parents=True, exist_ok=True)
-    (EXPORT_DIR.parent / ".gdignore").touch()  # Godot must never import the exported files
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir.parent / ".gdignore").touch()  # Godot must never import the exported files
     godot = godot_binary()
     mode = "--export-release" if args.release else "--export-debug"
-    cmd = [godot, "--headless", "--path", str(PROJECT), mode, preset, str(EXPORT_DIR / "index.html")]
+    cmd = [godot, "--headless", "--path", str(project()), mode, preset, str(out_dir / "index.html")]
     print("Exporting:", " ".join(cmd))
     proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     output = proc.stdout + proc.stderr
     if "No export template found" in output or "export template" in output.lower() and proc.returncode != 0:
         print(output[-2000:])
-        print("Install Godot's export templates for your Godot version: Editor > Manage Export Templates > Download.")
+        print("Install Godot's web export templates: python setup.py install-templates web")
+        print("(or in the editor: Editor > Manage Export Templates > Download).")
         return 1
-    if proc.returncode != 0 or not (EXPORT_DIR / "index.html").exists():
+    if proc.returncode != 0 or not (out_dir / "index.html").exists():
         print(output[-3000:])
         print(f"Export failed (exit {proc.returncode}).")
         return 1
-    print(f"Exported to {shown(EXPORT_DIR)}.")
+    print(f"Exported to {shown(out_dir)}.")
     if args.no_serve:
         return 0
     from tools.serve_web import main as serve_main
 
-    return serve_main([str(EXPORT_DIR), "--port", str(args.port)])
+    return serve_main([str(out_dir), "--port", str(args.port)])
 
 
 if __name__ == "__main__":

@@ -98,6 +98,21 @@ class NewClassTest(unittest.TestCase):
         with mock.patch("builtins.print"):
             return new_class.main(list(args), root=self.tmp)
 
+    def test_without_a_test_project_the_class_is_made_without_a_suite(self) -> None:
+        shutil.rmtree(self.tmp / "test_project")
+        self.assertEqual(self.run_tool("Weapon", "--base", "Resource"), 0)
+        self.assertTrue((self.tmp / "src" / "weapon.hpp").is_file())
+        self.assertIn("GDREGISTER_CLASS(Weapon)", (self.tmp / "src" / "register_types.cpp").read_text(encoding="utf-8"))
+        self.assertFalse((self.tmp / "test_project").exists(), "no test project is invented")
+
+    def test_a_failed_registration_changes_nothing(self) -> None:
+        (self.tmp / "src" / "register_types.cpp").write_text("// no includes, no registrations\n", encoding="utf-8")
+        self.before = {p: p.read_bytes() for p in self.tmp.rglob("*") if p.is_file()}
+        with self.assertRaises(ValueError):
+            self.run_tool("Weapon", "--base", "Resource")
+        after = {p: p.read_bytes() for p in self.tmp.rglob("*") if p.is_file()}
+        self.assertEqual(after, self.before, "nothing written when the registration cannot be added")
+
     def test_a_resource_class_is_written_registered_and_listed(self) -> None:
         self.assertEqual(self.run_tool("Weapon", "--base", "Resource"), 0)
         reg = (self.tmp / "src" / "register_types.cpp").read_text(encoding="utf-8")

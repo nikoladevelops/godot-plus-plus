@@ -275,7 +275,7 @@ class BuildCommandTest(unittest.TestCase):
 
 class ExportPresetFileTest(unittest.TestCase):
     def test_existing_presets(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(export_web, "PROJECT", Path(tmp)):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(export_web, "project", lambda: Path(tmp)):
             cfg = Path(tmp, "export_presets.cfg")
             self.assertEqual(export_web.ensure_preset(threads=False), export_web.PRESET_NAME)
             self.assertIn("[preset.0]", cfg.read_text(encoding="utf-8"))

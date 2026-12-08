@@ -370,3 +370,14 @@ def get_selected_extension_api_path() -> Path:
         return PROJECT_ROOT / Path(rel_path_str)
 
     return GDEXTENSION_APIS_PATH / "extension_api.json"
+
+
+def godot_project_problem(project: Path) -> str | None:
+    """Why `project` (the configured Godot project folder) cannot be opened, or None."""
+    if (project / "project.godot").is_file():
+        return None
+    where = project.relative_to(PROJECT_ROOT).as_posix() if project.is_relative_to(PROJECT_ROOT) else str(project)
+    return (
+        f"No Godot project at {where} (no project.godot). Point the Godot project folder at yours "
+        "(python setup.py > Godot project folder), or restore the template's: git checkout -- test_project"
+    )

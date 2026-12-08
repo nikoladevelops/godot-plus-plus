@@ -41,7 +41,13 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 CHECK_PROJECT = ROOT / "tools" / "runtime_check"
-WORK = ROOT / "test_project" / "test_results" / "load_check"
+# Scratch files go beside the test results (git-ignored); without test_project/ (moved or
+# deleted: the load check never needs it) to the system's temporary folder.
+WORK = (
+    ROOT / "test_project" / "test_results" / "load_check"
+    if (ROOT / "test_project" / "project.godot").is_file()
+    else Path(tempfile.gettempdir()) / "godotpp_load_check"
+)
 
 LOADED = "Plugin successfully loaded on "
 OK = "GODOTPP_CHECK_OK"
@@ -477,7 +483,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--serve", action="store_true", help="web: serve the export and open your browser (Ctrl+C stops)")
     ap.add_argument("--browser", action="store_true", help="web: run the export in headless Chromium (Playwright)")
     ap.add_argument("--port", type=int, default=8060, help="web: port of the local server (default 8060)")
-    ap.add_argument("--work", type=Path, default=WORK, help=f"scratch folder (default {WORK.relative_to(ROOT)})")
+    ap.add_argument("--work", type=Path, default=WORK, help=f"scratch folder (default {WORK})")
     ap.add_argument(
         "--verify", type=Path, metavar="LOG", help="only check a log captured elsewhere (a phone, a browser)"
     )

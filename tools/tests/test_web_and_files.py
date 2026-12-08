@@ -198,3 +198,51 @@ class LinkGodotTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ConfiguredProjectTest(unittest.TestCase):
+    """editor, run and export-web open the configured Godot project folder, and say what
+    to do when it holds no project (moved, deleted, mistyped)."""
+
+    def test_a_moved_project_is_opened_and_a_missing_one_named(self) -> None:
+        import shutil
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+
+        from tools import export_web, run_godot
+
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        game = tmp / "game"
+        game.mkdir()
+        (game / "project.godot").write_text("config_version=5\n", encoding="utf-8")
+        calls: list[list[str]] = []
+
+        class Proc:
+            pid = 1
+
+            def __init__(self, cmd: list[str]) -> None:
+                calls.append(cmd)
+
+            def wait(self) -> int:
+                return 0
+
+        with (
+            mock.patch("tools.paths.get_godot_project_dir", return_value=game),
+            mock.patch.object(run_godot, "get_godot_project_dir", return_value=game),
+            mock.patch.object(run_godot.subprocess, "Popen", Proc),
+            mock.patch("builtins.print"),
+        ):
+            self.assertEqual(run_godot.main(["--editor"]), 0)
+            self.assertEqual(export_web.project(), game)
+        self.assertEqual(calls[0][1:4], ["--path", str(game), "--editor"])
+        gone = tmp / "deleted"
+        out: list[str] = []
+        with (
+            mock.patch.object(run_godot, "get_godot_project_dir", return_value=gone),
+            mock.patch("builtins.print", side_effect=lambda *a, **k: out.append(" ".join(map(str, a)))),  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
+        ):
+            self.assertEqual(run_godot.main([]), 2)
+        self.assertIn("No Godot project at", out[0])
+        self.assertEqual(len(calls), 1, "Godot is never started on a folder without a project")

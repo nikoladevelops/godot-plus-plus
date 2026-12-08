@@ -1,7 +1,7 @@
 """Opens the test project in the Godot editor, or runs it, with your extension.
 
-    python setup.py editor          # the Godot editor on test_project
-    python setup.py run             # run test_project's main scene (the game)
+    python setup.py editor          # the Godot editor on your Godot project (test_project/ by default)
+    python setup.py run             # run its main scene (the game)
     python setup.py run --print-godot-path
 
 Godot is found the same way the test tools find it: $GODOT_BIN, else the
@@ -24,7 +24,8 @@ if str(Path(__file__).resolve().parent.parent) not in sys.path:
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from tools.run_tests import PROJECT, godot_binary
+from tools.paths import get_godot_project_dir, godot_project_problem
+from tools.run_tests import godot_binary
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -37,7 +38,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.print_godot_path:
         print(godot)
         return 0
-    cmd = [godot, "--path", PROJECT] + (["--editor"] if args.editor else []) + args.extra
+    project = get_godot_project_dir()
+    problem = godot_project_problem(project)
+    if problem:
+        print(problem)
+        return 2
+    cmd = [godot, "--path", str(project)] + (["--editor"] if args.editor else []) + args.extra
     try:
         proc = subprocess.Popen(cmd)
     except FileNotFoundError:

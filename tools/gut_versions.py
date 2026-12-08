@@ -228,8 +228,15 @@ def main(argv: list[str]) -> int:
             print("Godot did not run: pass --godot <major.minor>.", file=sys.stderr)
             return 2
     if args.check:
-        problem = mismatch_message(version)
-        print(problem or f"GUT {installed_gut()} runs on Godot {version}.")
+        gut = installed_gut(PROJECT)
+        if gut is None:
+            print(
+                f"No GUT in {PROJECT.name}/addons/gut: the tests cannot run. python setup.py install-gut installs "
+                f"GUT {gut_for_godot(version) or '?'}, the release for Godot {version}."
+            )
+            return 1
+        problem = mismatch_message(version, PROJECT)
+        print(problem or f"GUT {gut} runs on Godot {version}.")
         return 1 if problem else 0
     return ensure_gut_for(version)
 

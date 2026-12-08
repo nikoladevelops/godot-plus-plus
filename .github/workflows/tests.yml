@@ -200,7 +200,7 @@ jobs:
           if-no-files-found: ignore
 
   sanitizers:
-    name: Sanitizer (${{ matrix.sanitizer }})
+    name: Sanitizer # GitHub appends the matrix value; a skipped job shows "Sanitizer", not the raw expression
     if: github.event_name == 'schedule' || inputs.sanitizers
     needs: plan
     runs-on: ubuntu-24.04
