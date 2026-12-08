@@ -454,7 +454,7 @@ Compile errors after porting come from godot-cpp changes since the plugin was wr
    `auto`; if one platform's LTO fails, run it again with `none`.
 3. When every job is green, open the run's **Summary** and download `finished_unzip_me`.
 4. Inside is a zip named after your plugin, with an `addons/` folder, your README and LICENSE (the run's
-   Summary shows a "Template leftover" warning while either is still the template's): upload it to the
+   Summary shows a "Release package" warning while either is still the template's): upload it to the
    [Godot Asset Store](https://store.godotengine.org/), [itch.io](https://itch.io/) or a GitHub release.
 
 People who download the zip directly unzip it and copy its `addons` folder into their Godot project's root.

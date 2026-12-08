@@ -25,6 +25,7 @@ from __future__ import annotations
 import argparse
 import fnmatch
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -119,6 +120,33 @@ def make_plan(project: Path, template: Path) -> Plan:
         else:
             plan.keep_removed.append(rel)
     return plan
+
+
+def manifest_notes(project: Path, template: Path) -> list[str]:
+    """What the template's manifest has that the project's own (renamed) one lacks, and a
+    plugin listed as its own dependency. The manifest is the user's: never written here."""
+    from check_release_package import manifest_warnings
+
+    mine = sorted(project.glob("*.gdextension"))
+    theirs = template / "plugin_name.gdextension"
+    if len(mine) != 1 or not theirs.is_file():
+        return []
+
+    def libraries(text: str) -> dict[str, str]:
+        found: dict[str, str] = {}
+        section = ""
+        for line in text.splitlines():
+            stripped = line.split(";", 1)[0].strip()
+            if stripped.startswith("["):
+                section = stripped
+            elif section == "[libraries]" and (m := re.match(r'([\w.]+)\s*=\s*(".*")$', stripped)):
+                found[m.group(1)] = m.group(2)
+        return found
+
+    own = libraries(mine[0].read_text(encoding="utf-8"))
+    wanted = libraries(theirs.read_text(encoding="utf-8").replace("plugin_name", mine[0].stem))
+    notes = [f"add to [libraries]: {key} = {value}" for key, value in wanted.items() if key not in own]
+    return notes + manifest_warnings(mine[0])
 
 
 def print_plan(plan: Plan) -> None:
@@ -225,6 +253,12 @@ def main(argv: list[str] | None = None) -> int:
         plan = make_plan(project, template)
         print(f"Template: {source} ({branch})")
         print_plan(plan)
+        notes = manifest_notes(project, template)
+        if notes:
+            name = next(project.glob("*.gdextension")).name
+            print(f"\nYour manifest {name} (yours: the updater never changes it, edit it by hand):")
+            for note in notes:
+                print(f"  {note}")
         source_dir = Path(source).expanduser()
         theirs = godot_cpp_commit(source_dir if source_dir.is_dir() else template)
         ours = godot_cpp_commit(project)

@@ -54,6 +54,31 @@ class UpdateTemplateTest(unittest.TestCase):
         git("add", "-A", cwd=self.template)
         git("commit", "-qm", "v2", cwd=self.template)
 
+    def test_manifest_notes_name_the_template_lines_your_manifest_lacks(self) -> None:
+        # The manifest is yours (renamed, edited): the updater never writes it, so it lists
+        # what the new template's manifest has that yours does not.
+        write(
+            self.template,
+            "plugin_name.gdextension",
+            '[libraries]\nandroid.release.arm64 = "./bin/android/libplugin_name.android.template_release.arm64.so"\n'
+            'android.release.x86_32 = "./bin/android/libplugin_name.android.template_release.x86_32.so"\n',
+        )
+        write(
+            self.project,
+            "my_plugin.gdextension",
+            '[libraries]\nandroid.release.arm64 = "./bin/android/libmy_plugin.android.template_release.arm64.so"\n'
+            "[dependencies]\nios.release = {\n"
+            '  "./bin/ios/libmy_plugin.ios.template_release.xcframework": ""\n}\n'
+            '[libraries]\nios.release = "./bin/ios/libmy_plugin.ios.template_release.xcframework"\n',
+        )
+        notes = update_template.manifest_notes(self.project, self.template)
+        self.assertEqual(len(notes), 2, notes)
+        line = 'android.release.x86_32 = "./bin/android/libmy_plugin.android.template_release.x86_32.so"'
+        self.assertIn(line, notes[0])
+        self.assertIn("[dependencies]", notes[1])
+        (self.project / "my_plugin.gdextension").unlink()
+        self.assertEqual(update_template.manifest_notes(self.project, self.template), [], "no manifest: nothing to say")
+
     def test_plan(self) -> None:
         plan = update_template.make_plan(self.project, self.template)
         self.assertEqual(plan.update, ["setup.py", "tools/a.py"])

@@ -256,7 +256,7 @@ class PackageCheckTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}), mock.patch("builtins.print") as out:
             self.assertEqual(check_release_package.main(["x", str(self.addon)]), 0)
         printed = [str(c.args[0]) for c in out.call_args_list]
-        self.assertTrue(any(line.startswith("::warning title=Template leftover::") for line in printed), printed)
+        self.assertTrue(any(line.startswith("::warning title=Release package::") for line in printed), printed)
 
     def test_an_invalid_bundle_identifier_fails(self) -> None:
         # Xcode refuses an app whose framework identifier holds anything but A-Z a-z 0-9 - .
@@ -293,6 +293,18 @@ class PackageCheckTest(unittest.TestCase):
         self.assertEqual(len(notes), 1, notes)
         self.assertIn("./bin/ios/libplugin_name.ios.template_release.single.xcframework", notes[0])
         self.assertIn("[dependencies]", notes[0])
+
+    def test_a_built_library_the_manifest_never_names_warns(self) -> None:
+        # A newer workflow builds a platform (Android x86_32 in 2026-12) an older manifest does
+        # not name: the library ships, and Godot never loads it.
+        self.assertEqual(check_release_package.unnamed_binaries(self.addon), [])
+        extra = self.addon / "bin/linux/libplugin_name.linux.template_release.rv64.single.so"
+        extra.write_bytes(b"\x7fELF")
+        notes = check_release_package.unnamed_binaries(self.addon)
+        self.assertEqual(len(notes), 1, notes)
+        self.assertIn(
+            'linux.release.rv64 = "./bin/linux/libplugin_name.linux.template_release.rv64.single.so"', notes[0]
+        )
 
     def test_a_plugins_own_files_are_silent(self) -> None:
         (self.addon / "README.md").write_text("# My Plugin\n", encoding="utf-8")

@@ -71,6 +71,39 @@ def manifest_warnings(manifest: Path) -> list[str]:
     ]
 
 
+def unnamed_binaries(addon_dir: Path) -> list[str]:
+    """Built libraries under bin/ that no manifest path names: Godot never loads them. A
+    workflow from a newer template builds a platform an older manifest does not list yet."""
+    manifests = sorted(addon_dir.glob("*.gdextension"))
+    bin_dir = addon_dir / "bin"
+    if len(manifests) != 1 or not bin_dir.is_dir():
+        return []
+    named = {
+        (addon_dir / rel[2:]).resolve()
+        for _, rel in manifest_paths(manifests[0].read_text(encoding="utf-8"))
+        if rel.startswith("./")
+    }
+    notes: list[str] = []
+    for path in sorted(bin_dir.rglob("*")):
+        inside_bundle = any(p.suffix in (".framework", ".xcframework") for p in path.relative_to(bin_dir).parents)
+        is_library = path.suffix in (".framework", ".xcframework") or (
+            path.is_file() and path.suffix in (".so", ".dll", ".dylib", ".wasm")
+        )
+        if inside_bundle or not is_library:
+            continue
+        resolved = path.resolve()
+        if resolved in named or any(n in resolved.parents for n in named):
+            continue
+        rel = path.relative_to(addon_dir).as_posix()
+        platform = path.relative_to(bin_dir).parts[0]
+        arch = arch_in_name(path.name)
+        key = f"{platform}.release" + (".threads" if ".threads." in path.name else "")
+        if arch and platform not in ("macos", "ios"):
+            key += f".{arch}"
+        notes.append(f'{rel} is built but the manifest never names it, so Godot never loads it: add {key} = "./{rel}"')
+    return notes
+
+
 # (file name prefix, text only the template's copy holds, what to do)
 TEMPLATE_LEFTOVERS = (
     ("readme", "Godot++: C++ GDExtension Template", "is still the Godot++ template's README: write your plugin's own"),
@@ -104,7 +137,7 @@ def print_warnings(notes: list[str], where: str) -> None:
 
     for note in notes:
         if os.environ.get("GITHUB_ACTIONS") == "true":
-            print(f"::warning title=Template leftover::{where}: {note}")
+            print(f"::warning title=Release package::{where}: {note}")
         else:
             print(f"warning: {where}: {note}")
 
@@ -307,7 +340,7 @@ def main(argv: list[str]) -> int:
             print(f"  - {problem}", file=sys.stderr)
         return 1
     print(f"Release package {addon_dir} is complete: every manifest path exists.")
-    notes = template_leftovers(addon_dir)
+    notes = template_leftovers(addon_dir) + unnamed_binaries(addon_dir)
     for manifest in sorted(addon_dir.glob("*.gdextension")):
         notes += manifest_warnings(manifest)
     print_warnings(notes, str(addon_dir))
