@@ -73,6 +73,7 @@ python setup.py build-web            # debug web build; checks Emscripten matche
 python setup.py test                 # every GUT suite, headless, leak-checked (--suite <x>, --full, --list, --changed-only, --report)
 python setup.py self-test            # proves the harness reports green, failures, mismatches and leaks
 python setup.py test-tools           # the template's own tool tests (python unittest, any OS)
+python setup.py install-gut [--godot 4.5]  # the GUT release that runs on your Godot (tests refuse a mismatch with this command)
 python setup.py editor-smoke         # @tool probes in a headless editor (--scene <x>)
 python setup.py probe -c 'probe("price", ItemData.new().price)'   # ask the engine + your built plugin
 python setup.py release-tests        # the suites against the release library (Linux, Windows)
@@ -530,7 +531,7 @@ C++ in headless Firefox.
 | `AtlasTexture.get_size()` with a fractional margin: 4.5 truncates region + margin as one sum, 4.6+ each part | ask Godot (`get_width()`), never re-derive its rule |
 | 4.5 / 4.6 keep every instance shader parameter value a canvas item was given until the item is freed; 4.7 releases it | |
 | From 4.8 the macOS editor ships per architecture, no universal zip | `.github/scripts/install_godot.py` handles both |
-| GUT must match Godot: 9.7 needs 4.7+, 9.6 for 4.6, 9.5 for 4.5 | the self-test's pass canary catches a GUT that does not load |
+| GUT must match Godot (measured 2026-12-08 with suites + self-test): 9.5.0 runs on 4.5 only, 9.6.1 on 4.6-4.8, 9.7.1 on 4.7-4.8; GUT before 9.5 has no error tracking, so the harness needs Godot 4.5+ | `tools/gut_versions.py` holds the table; the runner refuses a mismatch with the `install-gut` command; CI installs the GUT per Godot |
 | A typed `Node *` bound parameter receives a dangling pointer for a freed node (direct GDScript call) | §5.3 |
 | On macOS every test file prints `Orphan StringName: <engine class> (static: 0, total: 2)` at exit, even an empty test: macOS often keeps a `dlclose()`d library loaded, so godot-cpp's cached class names outlive Godot's cleanup (godot-cpp#1848 shows the same lines) | the runner ignores those lines on macOS only (`leak_patterns`); objects, RIDs and resources are still leak-checked; `GODOTPP_STRICT_STRINGNAMES=1` checks them anyway |
 
@@ -562,7 +563,8 @@ existed: `python <template checkout>/tools/update_template.py --project <your pr
 ## 14. Never edit
 
 - `godot-cpp/` (a submodule: `setup.py` updates it), `test_project/addons/gut/`
-  (vendored GUT, MIT).
+  (vendored GUT, MIT; `python setup.py install-gut` swaps in the release for
+  another Godot: `tools/gut_versions.py` holds the measured table).
 - `SConstruct` options by hand (the tools set them through `tools/config.json`).
 - Personal paths in `tools/config.json` (`godotActivePath`, `savedGodotPaths`).
 - Never open the real `test_project` with a scene argument (headless or not):

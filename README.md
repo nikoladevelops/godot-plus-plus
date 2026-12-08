@@ -56,7 +56,16 @@ optimized bullet-hell plugin built on this template.
 New to GDExtension? Watch the beginner tutorial: https://www.youtube.com/watch?v=I79u5KNl34o
 
 **1. Create your repository.** On GitHub, click the green **Use this template** button (not Clone) to get a
-copy with a clean history, then clone your copy. Replace `LICENSE` and `README.md` with your own.
+copy with a clean history, then clone your copy. Then make three files your own, because your releases ship
+them:
+
+| File | Is now | Ships in |
+|---|---|---|
+| `README.md` | this guide | the plugin zip and the test project zip |
+| `LICENSE` | the template's license (the Unlicense) | the plugin zip: put your plugin's license here |
+| `test_project/LICENSE` | MIT, `Copyright (c) 2026 Your Name` | the test project zip: put your name in it (or pick another license) |
+
+The release workflow and `python setup.py export-test-project` warn while any of them is still the template's.
 
 **2. Install the prerequisites** (one time):
 
@@ -178,6 +187,7 @@ Every command runs without the menu and never waits for input (scripts, CI, AI a
 | `python setup.py test` | Every GUT suite headless, each file in its own Godot process. A file fails on a failed assert, an unexpected error or warning, a leaked object/RID/resource, an orphan node or a script error. `--suite <name>`, `--full`, `--changed-only`, `--report`. |
 | `python setup.py self-test` | Proves the harness still works: a canary that must pass, canaries for failures, error mismatches and leaks that must be caught. |
 | `python setup.py test-tools` | The template's own tool tests (any OS). |
+| `python setup.py install-gut [--godot 4.5]` | Installs the GUT release that runs on your Godot (the tests stop with this command when the installed one does not). |
 | `python setup.py editor-smoke` | A throwaway copy of the test project in a headless editor runs the `@tool` probes in `test_project/tests/editor_smoke/` (editor-only code, and the class reference showing your docs). |
 | `python setup.py probe -c 'probe("price", ItemData.new().price)'` | Ask the engine and your built plugin a question; prints the answer and every error it caused. |
 | `python setup.py release-tests` | The suites against the release library (Linux, Windows): optimizer-only bugs show up here. |
@@ -211,7 +221,7 @@ them: `clang-format` (`pip install clang-format`), GCC on Linux for `sanitize`, 
 | Linux x86_64 / x86_32 / arm64 / arm32 | `python setup.py build --platform linux --arch x86_64` | GCC or Clang (32-bit: `gcc-multilib g++-multilib`) |
 | macOS (universal) | `python setup.py build --platform macos` | Xcode on a Mac |
 | iOS | `python setup.py build --platform ios` | Xcode on a Mac |
-| Android arm64 / arm32 / x86_64 | `python setup.py build --platform android --arch arm64` | Android SDK + the NDK version godot-cpp uses |
+| Android arm64 / arm32 / x86_64 / x86_32 | `python setup.py build --platform android --arch arm64` | Android SDK + the NDK version godot-cpp uses |
 | Web (threads on / off) | `python setup.py build-web --threads yes` / `--threads no` | Emscripten matching your Godot (see [Web](#web)) |
 | Every platform at once | GitHub > Actions > **Build GDExtension Cross Platform Plugin** > Run workflow | nothing local |
 
@@ -274,6 +284,10 @@ page). Godot's web export templates must be installed (Editor > Manage Export Te
   extend `ExtensionTest`: a GUT base class with exact error and warning assertions
   (`expect_error_sequence([...])`) and an orphan and unclaimed-warning check after every test. GUT is
   vendored in `test_project/addons/gut/` (MIT).
+- **Testing on another Godot version:** each GUT release runs only on some Godot versions (GUT 9.7 on 4.7+,
+  9.6 on 4.6 to 4.8, 9.5 on 4.5). Testing with a Godot the installed GUT does not run on stops with the fix:
+  `python setup.py install-gut` (the GUT for your Godot; `--godot 4.5` for another one). Easy Setup does it for
+  you. The tests need Godot 4.5 or newer; a plugin that targets an older Godot is tested on 4.5+.
 - **Editor-only code** gets a probe in `test_project/tests/editor_smoke/`.
 - **Leaks:** every test file runs with Godot's exit leak report; a leaked object, RID or resource fails the file.
 - **Memory errors:** `python setup.py sanitize` runs the suites under AddressSanitizer and UBSan (Linux + GCC)
@@ -281,8 +295,9 @@ page). Godot's web export templates must be installed (Editor > Manage Export Te
   in `AGENTS.md` (§8, §9).
 - **CI** (`.github/workflows/tests.yml`, every push): Python lint and strict types, the test lint and the C++
   format check; the tool tests on Linux, Windows and macOS (and Python 3.10); the plugin built and tested on
-  Linux (GCC), Windows (MSVC) and macOS (Clang) against Godot 4.7.2 and 4.8-rc1 (add a Godot version to the
-  matrix the day it is out); web builds; portability, GNU-unique-symbol, editor smoke and release-library
+  Linux (GCC), Windows (MSVC) and macOS (Clang) on the Godot versions your target calls for, picked on every
+  run: the newest release of your target version, the newest stable Godot and the newest beta or release
+  candidate (a new Godot joins the day it is out; **Run workflow** takes an exact list too); web builds; portability, GNU-unique-symbol, editor smoke and release-library
   checks on Linux; sanitizers weekly.
 
 ---
@@ -438,16 +453,31 @@ Compile errors after porting come from godot-cpp changes since the plugin was wr
 2. On GitHub: **Actions** > **Build GDExtension Cross Platform Plugin** > **Run workflow**. Keep LTO on
    `auto`; if one platform's LTO fails, run it again with `none`.
 3. When every job is green, open the run's **Summary** and download `finished_unzip_me`.
-4. Inside is a zip named after your plugin, with an `addons/` folder, your README and LICENSE: upload it to the
+4. Inside is a zip named after your plugin, with an `addons/` folder, your README and LICENSE (the run's
+   Summary shows a "Template leftover" warning while either is still the template's): upload it to the
    [Godot Asset Store](https://store.godotengine.org/), [itch.io](https://itch.io/) or a GitHub release.
 
 People who download the zip directly unzip it and copy its `addons` folder into their Godot project's root.
 
 The same run also uploads `test_project_unzip_me`: your `test_project/` with every built binary already
-in `addons/<plugin>/`, plus README and LICENSE. Attach it to a release so people can open it in Godot and
-try your plugin on any platform without building anything (test suites and GUT are left out:
-`tools/test_project_zip_exclude.txt`). Locally: `python setup.py export`, then
-`python setup.py export-test-project`.
+in `addons/<plugin>/`, plus README and `test_project/LICENSE` (MIT by default: put your name in it). Attach
+it to a release so people can open it in Godot and try your plugin on any platform without building anything
+(test suites and GUT are left out: `tools/test_project_zip_exclude.txt`). Locally: `python setup.py export`,
+then `python setup.py export-test-project`.
+
+### A GitHub release straight from CI
+
+The workflow can publish the release itself, so you never download and re-upload the zips:
+
+- **Push a version tag:** `git tag v1.0.0 && git push origin v1.0.0`. The workflow builds every platform and,
+  when all jobs are green, makes a **draft** release `v1.0.0` with both zips attached and notes listing the
+  commits since your last release. Open **Releases**, read it over and press **Publish release**.
+- **Or from Run workflow:** type the tag into **Release tag** (`v1.0.0`); untick **Release as a draft** to publish
+  at once. A tag that does not exist yet is created at the commit you built.
+
+A tag with a `-` (`v1.1.0-beta1`) becomes a pre-release. Running it again for a tag that already has a release
+replaces that release's zips. If any platform fails, no release is made. The release is made with the
+workflow's own token (`contents: write` on the final job only), so nothing has to be set up.
 
 A local zip of what you built on this machine: `python setup.py export` (always `reloadable = false`). Before
 you ship, run `python setup.py check` and, on Linux, `python setup.py sanitize` and
@@ -463,10 +493,12 @@ you ship, run `python setup.py check` and, on Linux, `python setup.py sanitize` 
 | Use Cache | on | Reuses compiled files from the last run (see below). |
 | Export the test project zip | on | Also uploads `test_project_unzip_me`. |
 | Clear All Cache | off | Deletes every cache of the repository first, so this run compiles from scratch. |
+| Release tag | empty | Attaches both zips to the GitHub release of this tag (see above). Empty: no release. |
+| Release as a draft | on | The new release waits on the Releases page for you to publish it. |
 
 What to expect:
 
-- **Time.** The first run compiles everything: 3-10 minutes per platform (the 14 platform jobs run side by
+- **Time.** The first run compiles everything: 3-10 minutes per platform (the 15 platform jobs run side by
   side; the whole Godot API is compiled while no build profile is selected). Later runs take the unchanged
   files from the cache and are much faster.
 - **Downloads.** `finished_unzip_me` (the plugin) and `test_project_unzip_me` are on the run's **Summary**
