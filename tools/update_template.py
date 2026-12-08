@@ -149,6 +149,26 @@ def manifest_notes(project: Path, template: Path) -> list[str]:
     return notes + manifest_warnings(mine[0])
 
 
+def project_notes(project: Path, template: Path) -> list[str]:
+    """Files of the user's that a newer template expects: the test project's license (it
+    ships in the test project zip) and a .gitignore that hides it (the zip takes tracked
+    files only; templates before 2026-12 ignored every LICENSE under test_project/)."""
+    rel = "test_project/LICENSE"
+    if not (template / rel).is_file():
+        return []
+    if not (project / rel).is_file():
+        return [
+            f"{rel} is missing: the test project zip ships without a license. Copy the template's "
+            "(MIT) and put your name in it, or add the license you want"
+        ]
+    if (project / ".git").exists() and git("check-ignore", "-q", rel, cwd=project).returncode == 0:
+        return [
+            f".gitignore hides {rel}, so the test project zip leaves it out: replace the line "
+            "test_project/**/LICENSE* with test_project/addons/**/LICENSE*"
+        ]
+    return []
+
+
 def print_plan(plan: Plan) -> None:
     def section(title: str, items: list[str]) -> None:
         if items:
@@ -259,6 +279,11 @@ def main(argv: list[str] | None = None) -> int:
             print(f"\nYour manifest {name} (yours: the updater never changes it, edit it by hand):")
             for note in notes:
                 print(f"  {note}")
+        notes = project_notes(project, template)
+        if notes:
+            print("\nYour files (edit them by hand):")
+            for note in notes:
+                print(f"  {note}")
         source_dir = Path(source).expanduser()
         theirs = godot_cpp_commit(source_dir if source_dir.is_dir() else template)
         ours = godot_cpp_commit(project)
@@ -278,6 +303,8 @@ def main(argv: list[str] | None = None) -> int:
     print(f"\nDone. Replaced files were backed up to {backup.relative_to(project)}.")
     if plan.conflict:
         print("Merge each <file>.template-new into your edited file, then delete it.")
+    if "tools/update_template.py" in plan.update + plan.add:
+        print("The updater itself was updated: run `python setup.py update-template` once more for what it now checks.")
     print("Review with `git diff`, then run: python setup.py check")
     return 0
 

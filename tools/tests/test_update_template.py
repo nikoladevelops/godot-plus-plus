@@ -79,6 +79,20 @@ class UpdateTemplateTest(unittest.TestCase):
         (self.project / "my_plugin.gdextension").unlink()
         self.assertEqual(update_template.manifest_notes(self.project, self.template), [], "no manifest: nothing to say")
 
+    def test_project_notes_find_a_missing_or_ignored_test_project_license(self) -> None:
+        write(self.template, "test_project/LICENSE", "MIT License\n")
+        notes = update_template.project_notes(self.project, self.template)
+        self.assertEqual(len(notes), 1, notes)
+        self.assertIn("test_project/LICENSE", notes[0])
+        write(self.project, "test_project/LICENSE", "MIT License\n")
+        git("init", "-q", cwd=self.project)
+        write(self.project, ".gitignore", "test_project/**/LICENSE*\n")
+        notes = update_template.project_notes(self.project, self.template)
+        self.assertEqual(len(notes), 1, notes)
+        self.assertIn(".gitignore", notes[0])
+        write(self.project, ".gitignore", "test_project/addons/**/LICENSE*\n")
+        self.assertEqual(update_template.project_notes(self.project, self.template), [])
+
     def test_plan(self) -> None:
         plan = update_template.make_plan(self.project, self.template)
         self.assertEqual(plan.update, ["setup.py", "tools/a.py"])
