@@ -75,6 +75,8 @@ BENIGN = [
         r"WARNING: Project setting 'application/config/icon'",
         r"Unable to initialize Vulkan video driver|Vulkan.*not available|Falling back to OpenGL",
         r"Blocked attempt to create a WebGL context|WebGL warning",  # headless browser chatter
+        # A virtual display (xvfb, software GL) cannot switch V-Sync: Godot's own driver note.
+        r"WARNING: Could not set V-Sync mode, as changing V-Sync mode is not supported by the graphics driver\.",
         r"\[\.WebGL-",
         r"GPU stall due to ReadPixels",
         r"AudioContext was not allowed to start",
@@ -509,7 +511,10 @@ def main(argv: list[str] | None = None) -> int:
     ok = import_project(godot, project, args.verbose)
 
     env = dict(os.environ)
-    headless = [] if args.windowed else ["--headless"]
+    # A window run renders for real but never opens audio: a CI runner has no sound card
+    # (ALSA prints an ERROR, then Godot falls back to the dummy driver), and sound is not
+    # what the check is about. Headless runs use the dummy driver already.
+    headless = ["--audio-driver", "Dummy"] if args.windowed else ["--headless"]
     if ok:
         code, output = run(
             [godot, "--headless", "--editor", "--path", str(project), "--quit", "--", FLAG], 300, args.verbose, env
