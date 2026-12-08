@@ -6,7 +6,8 @@ GODOT_BIN for the next steps (tools/run_tests.py reads it).
     python .github/scripts/install_godot.py 4.8-rc1
 
 Any tag of github.com/godotengine/godot-builds works (stable, rc, beta, dev).
-Windows gets the *_console.exe (it prints to the pipes the runner reads).
+Linux and Windows: x86_64, or arm64 on an ARM runner. Windows gets the
+*_console.exe (it prints to the pipes the runner reads).
 macOS: the universal build up to 4.7; from 4.8 the editor ships per
 architecture (macos.arm64 / macos.x86_64), so the runner's own is picked.
 """
@@ -29,12 +30,16 @@ def main() -> int:
     version = sys.argv[1]
     system = platform.system()
     base = f"Godot_v{version}"
+    arm = platform.machine().lower() in ("arm64", "aarch64")
     if system == "Linux":
-        assets, binary = [f"{base}_linux.x86_64.zip"], f"{base}_linux.x86_64"
+        arch = "arm64" if arm else "x86_64"
+        assets, binary = [f"{base}_linux.{arch}.zip"], f"{base}_linux.{arch}"
+    elif system == "Windows" and arm:
+        assets, binary = [f"{base}_windows_arm64.exe.zip"], f"{base}_windows_arm64_console.exe"
     elif system == "Windows":
         assets, binary = [f"{base}_win64.exe.zip"], f"{base}_win64_console.exe"
     elif system == "Darwin":
-        arch = "arm64" if platform.machine() in ("arm64", "aarch64") else "x86_64"
+        arch = "arm64" if arm else "x86_64"
         assets, binary = [f"{base}_macos.universal.zip", f"{base}_macos.{arch}.zip"], "Godot.app/Contents/MacOS/Godot"
     else:
         print(f"unsupported runner OS: {system}")
