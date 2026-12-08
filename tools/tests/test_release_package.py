@@ -25,6 +25,13 @@ class ReleaseManifestTest(unittest.TestCase):
         shutil.copy2(ROOT / "plugin_name.gdextension", self.manifest)
 
     def test_release_mode_rewrites_the_multi_line_dependencies_block(self) -> None:
+        # A plugin's own [dependencies] (a third-party library it ships next to itself).
+        text = self.manifest.read_text(encoding="utf-8").replace(
+            "[icons]",
+            '[dependencies]\nios.debug = {\n  "./bin/ios/libplugin_name.ios.template_debug.single.xcframework": ""\n}\n'
+            'ios.release = {\n  "./bin/ios/libplugin_name.ios.template_release.single.xcframework": ""\n}\n\n[icons]',
+        )
+        self.manifest.write_text(text, encoding="utf-8")
         gdextension_file_helper.set_editor_target_mode("release", self.manifest, sync=False)
         text = self.manifest.read_text(encoding="utf-8")
         self.assertNotIn("template_debug", text)
@@ -178,7 +185,9 @@ class PackageCheckTest(unittest.TestCase):
         plist = apple_helpers.generate_info_plist(
             "plugin_name", platform, "template_release", "single", "com.t", min_version
         )
-        (fw / "Info.plist").write_text(plist, encoding="utf-8")
+        plist_path = fw / apple_helpers.framework_plist_path(platform)
+        plist_path.parent.mkdir(parents=True, exist_ok=True)
+        plist_path.write_text(plist, encoding="utf-8")
         return fw / binary
 
     def bin_file(self, pattern: str) -> Path:
@@ -229,8 +238,82 @@ class PackageCheckTest(unittest.TestCase):
         self.assertIn("install name 'bin/macos/lib.dylib'", problems)
         self.assertIn("Info.plist MinimumOSVersion is None", problems)
 
+    def test_the_template_readme_and_licenses_warn_but_never_fail(self) -> None:
+        shutil.copy2(ROOT / "README.md", self.addon / "README.md")
+        shutil.copy2(ROOT / "LICENSE", self.addon / "LICENSE")
+        self.assertEqual(check_release_package.check(self.addon), [], "a leftover never fails the package")
+        notes = check_release_package.template_leftovers(self.addon)
+        self.assertEqual(
+            notes,
+            [
+                "LICENSE is still the Godot++ template's license (the Unlicense): replace it with your "
+                "plugin's license",
+                "README.md is still the Godot++ template's README: write your plugin's own",
+            ],
+        )
+        (self.addon / "LICENSE").write_bytes((ROOT / "test_project" / "LICENSE").read_bytes())
+        self.assertIn('LICENSE still says "Your Name"', "\n".join(check_release_package.template_leftovers(self.addon)))
+        with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}), mock.patch("builtins.print") as out:
+            self.assertEqual(check_release_package.main(["x", str(self.addon)]), 0)
+        printed = [str(c.args[0]) for c in out.call_args_list]
+        self.assertTrue(any(line.startswith("::warning title=Template leftover::") for line in printed), printed)
+
+    def test_an_invalid_bundle_identifier_fails(self) -> None:
+        # Xcode refuses an app whose framework identifier holds anything but A-Z a-z 0-9 - .
+        # ("invalid CFBundleIdentifier ... com.gdextension.e2e_turret", Xcode 26.6).
+        plist = self.addon / "bin/ios/libplugin_name.ios.template_release.single.xcframework/ios-arm64"
+        plist = plist / "libplugin_name.ios.template_release.single.framework/Info.plist"
+        text = plist.read_text(encoding="utf-8")
+        text = re.sub(r"(<key>CFBundleIdentifier</key>\s*<string>)[^<]*", r"\g<1>com.gdextension.plugin_name", text)
+        plist.write_text(text, encoding="utf-8")
+        problems = "\n".join(check_release_package.check(self.addon))
+        self.assertIn("CFBundleIdentifier 'com.gdextension.plugin_name'", problems)
+
+    def test_a_macos_plist_outside_resources_fails(self) -> None:
+        # Godot's macOS export reads <framework>/Resources/Info.plist only; any other one is
+        # replaced by a generated plist ("Info.plist missing or invalid, new Info.plist generated").
+        fw = self.addon / "bin/macos/libplugin_name.macos.template_release.single.framework"
+        (fw / "Resources" / "Info.plist").rename(fw / "Info.plist")
+        problems = "\n".join(check_release_package.check(self.addon))
+        self.assertIn("no Resources/Info.plist in the framework", problems)
+
+    def test_a_library_listed_as_its_own_dependency_warns(self) -> None:
+        # Godot exports every [libraries] path and then every [dependencies] path again
+        # (gdextension_export_plugin.h since 4.3): the iOS app got the framework twice.
+        manifest = self.addon / "plugin_name.gdextension"
+        self.assertEqual(check_release_package.manifest_warnings(manifest), [])
+        text = manifest.read_text(encoding="utf-8").replace(
+            "[icons]",
+            '[dependencies]\nios.release = {\n'
+            '  "./bin/ios/libplugin_name.ios.template_release.single.xcframework": ""\n}\n\n[icons]',
+        )
+        manifest.write_text(text, encoding="utf-8")
+        self.assertEqual(check_release_package.check(self.addon), [], "a warning, never a failure")
+        notes = check_release_package.manifest_warnings(manifest)
+        self.assertEqual(len(notes), 1, notes)
+        self.assertIn("./bin/ios/libplugin_name.ios.template_release.single.xcframework", notes[0])
+        self.assertIn("[dependencies]", notes[0])
+
+    def test_a_plugins_own_files_are_silent(self) -> None:
+        (self.addon / "README.md").write_text("# My Plugin\n", encoding="utf-8")
+        (self.addon / "LICENSE.md").write_text("MIT License\n\nCopyright (c) 2026 Ada\n", encoding="utf-8")
+        self.assertEqual(check_release_package.template_leftovers(self.addon), [])
+
 
 class AppleMinimumsTest(unittest.TestCase):
+    def test_bundle_identifiers_keep_to_apples_characters(self) -> None:
+        for prefix, name, want in [
+            ("com.gdextension", "plugin_name", "com.gdextension.plugin-name"),
+            ("com.gdextension", "blastbullets2d", "com.gdextension.blastbullets2d"),
+            ("com.my_studio", "my plugin", "com.my-studio.my-plugin"),
+        ]:
+            self.assertEqual(apple_helpers.apple_bundle_identifier(prefix, name), want)
+            for platform in ("macos", "ios"):
+                plist = plistlib.loads(
+                    apple_helpers.generate_info_plist(name, platform, "template_release", "single", prefix).encode()
+                )
+                self.assertEqual(plist["CFBundleIdentifier"], want)
+
     def test_each_godot_version_and_newer_ones(self) -> None:
         self.assertEqual(apple_helpers.apple_min_versions("4.5"), ("10.13", "12.0"))
         self.assertEqual(apple_helpers.apple_min_versions("4.7.2"), ("10.13", "14.0"))
