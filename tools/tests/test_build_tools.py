@@ -165,3 +165,65 @@ class AppleActionsTest(unittest.TestCase):
             if name == "_write_plist_with_content":
                 action = partial(action, content="x")
             inspect.signature(action).bind(target=[], source=[], env=None)
+
+
+class BuildProfileTest(unittest.TestCase):
+    """Profile generation (edit_build_profile's detection) and the build's hint when a
+    profile leaves out a class the code started using."""
+
+    def test_a_detected_profile_keeps_every_class_the_code_uses(self) -> None:
+        import importlib.util
+        import json
+        import shutil
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+
+        from tools import edit_build_profile as e
+        from tools.tests.helpers import ROOT
+
+        api = sorted((ROOT / "godot-cpp" / "gdextension").glob("extension_api-4-*.json"))
+        if not api:
+            self.skipTest("godot-cpp is not checked out")
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        (tmp / "src").mkdir()
+        (tmp / "src" / "enemy.cpp").write_text(
+            "#include <godot_cpp/classes/sprite2d.hpp>\n#include <godot_cpp/classes/timer.hpp>\n"
+            "void f() { godot::AudioStreamPlayer2D *p = nullptr; (void)p; }\n",
+            encoding="utf-8",
+        )
+        out = tmp / "auto.json"
+        with mock.patch.object(e, "PROJECT_ROOT", tmp), mock.patch.object(e, "_safe_prompt_yes_no", return_value=True):
+            with mock.patch("builtins.print"):
+                e.edit_custom_profile(out, api[-1])
+        profile = json.loads(out.read_text(encoding="utf-8"))
+        for cls in ("Sprite2D", "Timer", "AudioStreamPlayer2D", "Node2D", "CanvasItem", "Node", "Object"):
+            self.assertIn(cls, profile["enabled_classes"], f"{cls} (used, or a parent of one used)")
+        # godot-cpp's own parser reads it the same way (the build uses it).
+        spec = importlib.util.spec_from_file_location("gpp_build_profile", ROOT / "godot-cpp" / "build_profile.py")
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        parsed = module.parse_build_profile(str(out), json.loads(api[-1].read_text(encoding="utf-8")))
+        self.assertIn("Sprite2D", parsed["enabled_classes"])
+        self.assertNotIn("Node3D", parsed["enabled_classes"], "a class nobody uses stays out")
+
+    def test_the_build_names_the_profile_when_a_class_header_is_missing(self) -> None:
+        from tools.scons_helpers import build_profile_hint
+
+        outputs = {
+            "gcc": "src/a.cpp:1:10: fatal error: godot_cpp/classes/sprite2d.hpp: No such file or directory",
+            "clang": "src/a.cpp:1:10: fatal error: 'godot_cpp/classes/sprite2d.hpp' file not found",
+            "msvc": "src\\a.cpp(1): fatal error C1083: Cannot open include file: 'godot_cpp/classes/sprite2d.hpp': "
+            "No such file or directory",
+        }
+        for compiler, output in outputs.items():
+            with self.subTest(compiler):
+                hint = build_profile_hint(output, "lean.json")
+                self.assertIsNotNone(hint)
+                assert hint is not None
+                self.assertIn("godot_cpp/classes/sprite2d.hpp", hint)
+                self.assertIn("lean.json", hint)
+        self.assertIsNone(build_profile_hint(outputs["gcc"], "none"), "no profile: a real missing header")
+        self.assertIsNone(build_profile_hint("src/a.cpp:3: error: expected ';'", "lean.json"))

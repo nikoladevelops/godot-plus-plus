@@ -169,6 +169,15 @@ def run_quiet(cmd: Sequence[str], log: Path, cwd: Path | None = None) -> int:
     if code != 0:
         first = next(iter(summary.errors), f"{cmd[0]} exited with code {code}")
         print(f"::error::{first}")
+        try:
+            from tools.config_manager import config
+            from tools.scons_helpers import build_profile_hint
+
+            hint = build_profile_hint("\n".join(summary.errors), config.getSelectedBuildProfile())
+        except (ImportError, OSError, ValueError):
+            hint = None
+        if hint:
+            print(f"::error::{hint}")
     if cache is not None:
         record_used(cache, summary.used)
         if summary.cache_lines == 0:

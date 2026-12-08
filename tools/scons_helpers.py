@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -349,6 +350,9 @@ def run_scons_build(
                 stderr.strip() or "Unknown error occurred. Check output above for compiler messages.",
                 file=sys.stderr,
             )
+            hint = build_profile_hint(stderr, config.getSelectedBuildProfile())
+            if hint:
+                print(f"\nHint: {hint}", file=sys.stderr)
     except FileNotFoundError:
         print(  # noqa: E501
             "Error: 'scons' command not found. Make sure SCons is installed and available in your PATH.",
@@ -369,6 +373,25 @@ def run_scons_build(
 
     pause("\nPress Enter to continue...")
     return returncode
+
+
+def build_profile_hint(output: str, profile: str) -> str | None:
+    """Why a missing godot_cpp/classes/<x>.hpp is the build profile's doing, or None.
+
+    A build profile leaves out every Godot class it does not list, so code that starts
+    using a new class fails with "No such file" for a header that is part of Godot."""
+    if not profile or profile == "none":
+        return None
+    missing = sorted(set(re.findall(r"godot_cpp/classes/([a-z0-9_]+)\.hpp: No such file", output)))
+    missing += sorted(set(re.findall(r"'godot_cpp/classes/([a-z0-9_]+)\.hpp' file not found", output)))
+    missing += sorted(set(re.findall(r"godot_cpp/classes/([a-z0-9_]+)\.hpp': No such file", output)))
+    if not missing:
+        return None
+    names = ", ".join(f"godot_cpp/classes/{m}.hpp" for m in dict.fromkeys(missing))
+    return (
+        f"{names}: your build profile '{profile}' leaves this Godot class out. Regenerate the profile "
+        "(python setup.py > Build profile, let it detect your classes) or select None (the whole API)."
+    )
 
 
 def run_scons_clean() -> int:
