@@ -260,6 +260,7 @@ CLI_COMMANDS: Final[dict[str, tuple[str, str]]] = {
     "run": ("run_godot.py", "run test_project's main scene, the game (prints the pid for a debugger)"),
     "test": ("run_tests.py", "run the GUT suites headless, leak-checked (--suite <x>, --full, --list...)"),
     "test-tools": ("tests/run_tool_tests.py", "the template's own tool tests (python unittest, any OS)"),
+    "install-gut": ("gut_versions.py", "install the GUT release that runs on your Godot (--godot 4.5, --check)"),
     "self-test": ("run_tests.py", "prove the test harness still catches failures and leaks"),
     "release-tests": ("run_release_tests.py", "run the suites against the release library (Linux)"),
     "editor-smoke": ("run_editor_smoke.py", "run the @tool probes in a headless editor"),

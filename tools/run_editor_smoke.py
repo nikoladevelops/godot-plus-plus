@@ -33,7 +33,14 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from run_tests import PROJECT, REPO_ROOT, godot_binary, refresh_class_cache, stale_binary_reason  # noqa: E402
+from run_tests import (  # noqa: E402
+    PROJECT,
+    REPO_ROOT,
+    godot_binary,
+    gut_mismatch,
+    refresh_class_cache,
+    stale_binary_reason,
+)
 
 SMOKE_DIR = os.path.join(PROJECT, "tests", "editor_smoke")
 RUNNER_FLAG = "--godotpp-editor-smoke"
@@ -118,6 +125,10 @@ def main(argv: list[str] | None = None) -> int:
         print("refusing to run: " + reason)
         return 1
     godot = godot_binary()
+    gut_problem = gut_mismatch(godot)
+    if gut_problem:
+        print("refusing to run: " + gut_problem)
+        return 1
     if not refresh_class_cache(godot):
         return 1
     ok = True

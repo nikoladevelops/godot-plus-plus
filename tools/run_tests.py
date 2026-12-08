@@ -222,6 +222,16 @@ def stale_binary_reason() -> str | None:
     return None
 
 
+def gut_mismatch(godot: str) -> str | None:
+    """Why test_project's GUT cannot run on this Godot (with the command that fixes it), or None.
+    A GUT release parses only on some Godot versions: the wrong one fails every file with
+    GUT's own parse errors, which never say that the version is the problem."""
+    from gut_versions import godot_version_of, mismatch_message
+
+    version = godot_version_of(godot)
+    return mismatch_message(version) if version else None
+
+
 def refresh_class_cache(godot: str) -> bool:
     """New/renamed `class_name` scripts (ExtensionTest, GutTest, fixtures) only
     resolve after Godot rebuilds .godot/global_script_class_cache.cfg. A
@@ -554,6 +564,10 @@ def main() -> int:
         )
         return 2
     godot = godot_binary()
+    gut_problem = gut_mismatch(godot)
+    if gut_problem:
+        print(f"refusing to run: {gut_problem}")
+        return 2
     if not refresh_class_cache(godot):
         print("class cache refresh (godot --import) failed")
         return 2

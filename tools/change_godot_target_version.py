@@ -173,6 +173,11 @@ def select_godot_target_version() -> None:
 
                 print(f"\nSuccessfully updated to Godot Version {selected['version']}!")
                 print(f"Active API Path: {selected['relative_path']}")
+                from tools.gut_versions import retarget_note
+
+                note = retarget_note(selected["version"])
+                if note:
+                    print(note)
                 print("Please recompile for changes to take effect..")
                 _ = safe_input("\nPress Enter to continue...")
                 break

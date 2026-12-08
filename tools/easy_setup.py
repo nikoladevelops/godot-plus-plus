@@ -14,8 +14,10 @@ What it does, step by step (each step says what it found):
      (an extension built for 4.7 loads in 4.7, 4.8, ...);
   5. uses the whole Godot API (no build profile: no class is ever "missing");
   6. links Godot for the editor debuggers (.godot-bin/);
-  7. builds the debug library and runs the harness self-test and the test
-     suites, so you know everything works before you write a line of C++.
+  7. installs the GUT release that runs on your Godot (GUT follows Godot:
+     tools/gut_versions.py), builds the debug library and runs the harness
+     self-test and the test suites, so you know everything works before you
+     write a line of C++.
 
 The Custom Setup (menu) still lets you choose every step yourself.
 """
@@ -272,19 +274,33 @@ def main(argv: list[str] | None = None) -> int:
     from tools.scons_helpers import run_tool_script
 
     os.environ["GODOTPP_NONINTERACTIVE"] = "1"
+    tests_run = chosen is not None
+    if chosen is not None and godot_ver is not None:
+        from tools.gut_versions import OLDEST_TESTED_GODOT, ensure_gut_for
+
+        if godot_ver < OLDEST_TESTED_GODOT:
+            tests_run = False
+            print(
+                f"Your Godot {godot_ver[0]}.{godot_ver[1]} builds and loads the plugin, but the test harness needs "
+                f"Godot {OLDEST_TESTED_GODOT[0]}.{OLDEST_TESTED_GODOT[1]} or newer: the tests are skipped."
+            )
+        elif ensure_gut_for(f"{godot_ver[0]}.{godot_ver[1]}") != 0:
+            print("\nStopped: the test framework (GUT) for your Godot could not be installed (see above).")
+            return 1
     for script, script_args in (
         ("compile_debug_build.py", []),
         ("run_tests.py", ["--self-test"]),
         ("run_tests.py", []),
     ):
-        if script == "run_tests.py" and chosen is None:
-            print("Tests skipped (no Godot).")
+        if script == "run_tests.py" and not tests_run:
+            print("Tests skipped (no Godot)." if chosen is None else "Tests skipped.")
             break
         if run_tool_script(script, script_args) != 0:
             print(f"\nStopped at {script}: fix the error above, then run python setup.py easy-setup again.")
             return 1
     print("\n" + "=" * 70)
-    print(" Ready. Your extension builds and its tests pass.")
+    ready = "builds and its tests pass." if tests_run else "builds (tests not run: see above)."
+    print(f" Ready. Your extension {ready}")
     if config.getPluginName() == "plugin_name":
         print(" Next: name your plugin (python setup.py rename my_plugin), then")
     else:

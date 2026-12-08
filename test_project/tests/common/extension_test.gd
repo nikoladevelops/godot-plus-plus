@@ -29,10 +29,16 @@ func after_each() -> void:
 	var lists: Dictionary = gut.error_tracker.errors.items
 	for key in lists:
 		for err in lists[key]:
-			if not err.handled and err.is_push_warning():
+			if not err.handled and _is_tracked_warning(err):
 				err.handled = true
 				unclaimed.append(str(err.code))
 	assert_eq(unclaimed.size(), 0, "unclaimed warnings (pin them with expect_warning_sequence): %s" % str(unclaimed))
+
+
+## True for a tracked push_warning. GUT 9.5 (the release for Godot 4.5) has no
+## is_push_warning(); every release names the reporting function.
+func _is_tracked_warning(err: Object) -> bool:
+	return err.get("function") == &"push_warning"
 
 
 ## Resume on an idle frame after exactly `frames` frames.
@@ -79,7 +85,7 @@ func expect_warning_sequence(texts: Array, msg := "") -> void:
 	var seen: Array[String] = []
 	var warns: Array = []
 	for err in get_errors():
-		if not err.handled and err.is_push_warning():
+		if not err.handled and _is_tracked_warning(err):
 			err.handled = true
 			warns.append(err)
 			seen.append(str(err.code))
