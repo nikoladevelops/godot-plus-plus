@@ -19,6 +19,10 @@ What it does, step by step (each step says what it found):
      self-test and the test suites, so you know everything works before you
      write a line of C++.
 
+A clone of an existing plugin (one already renamed) keeps what its repository
+commits: the godot-cpp commit, the target Godot API and the build profile, so a
+teammate builds exactly what CI builds. `--newest` retargets it on purpose.
+
 The Custom Setup (menu) still lets you choose every step yourself.
 """
 
@@ -121,6 +125,16 @@ def pin_godot_cpp() -> str:
     return f"godot-cpp switched to {tag} (was {current or 'a development commit'}): commit the godot-cpp change"
 
 
+def use_committed_godot_cpp() -> str:
+    """An existing plugin: the godot-cpp commit its repository records, never moved."""
+    r = git("submodule", "update", "--init", "--recursive", "--", "godot-cpp", cwd=PROJECT_ROOT)
+    if r.returncode != 0:
+        return f"could not check out the godot-cpp submodule: {r.stderr.strip()}"
+    tag = git("describe", "--tags", "--exact-match").stdout.strip()
+    commit = git("rev-parse", "--short", "HEAD").stdout.strip()
+    return f"godot-cpp {tag or commit}: the version this plugin's repository uses (--newest switches it)"
+
+
 # ---------------------------------------------------------------- 3. Godot
 
 
@@ -193,6 +207,29 @@ def choose_api(godot: tuple[int, int] | None, apis: dict[tuple[int, int], str]) 
     return max(usable) if usable else min(apis)
 
 
+def target_for_existing(
+    target: tuple[int, int] | None, godot: tuple[int, int] | None, apis: dict[tuple[int, int], str]
+) -> tuple[tuple[int, int] | None, str, bool]:
+    """(API to use, what to say, whether your Godot can load the plugin) for an existing
+    plugin: its committed target stays, so a clone builds what the repository ships."""
+    if target is None or target not in apis:
+        api = choose_api(godot, apis)
+        wanted = f"{target[0]}.{target[1]}" if target else "none"
+        if api is None:
+            return None, f"godot-cpp knows no Godot API (this plugin targets {wanted})", False
+        return api, f"This plugin targets Godot {wanted}, an API godot-cpp does not have: using {api[0]}.{api[1]}", True
+    t = f"{target[0]}.{target[1]}"
+    if godot is not None and godot < target:
+        return (
+            target,
+            f"This plugin targets Godot {t}, and your Godot {godot[0]}.{godot[1]} cannot load it: "
+            f"install Godot {t} or newer (https://godotengine.org/download/archive/), then run Easy Setup again",
+            False,
+        )
+    loads = f" (it loads in your Godot {godot[0]}.{godot[1]} too)" if godot is not None and godot > target else ""
+    return target, f"Keeping this plugin's target, the Godot {t} API{loads}.", True
+
+
 def apply_api(version: tuple[int, int], file_name: str) -> None:
     from tools.gdextension_file_helper import set_compatibility_minimum
 
@@ -209,6 +246,11 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python setup.py easy-setup", description=(__doc__ or "").split("\n\n", 1)[0])
     ap.add_argument("--godot", help="the Godot editor executable (default: found automatically)")
     ap.add_argument("--no-build", action="store_true", help="configure only, no build or tests")
+    ap.add_argument(
+        "--newest",
+        action="store_true",
+        help="an existing plugin too: newest stable godot-cpp, the newest API your Godot loads, no build profile",
+    )
     args = ap.parse_args(sys.argv[1:] if argv is None else argv)
     try:
         sys.stdout.reconfigure(line_buffering=True)  # type: ignore[attr-defined]  # steps print in order with tool output
@@ -226,8 +268,12 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     print("Python, SCons, git and a C++ compiler are installed.")
 
+    existing = config.getPluginName() != "plugin_name" and not args.newest
+    if existing:
+        print(f"This is {config.getPluginName()}, an existing plugin: its repository's versions are kept.")
+
     step(2, "godot-cpp")
-    print(pin_godot_cpp())
+    print(use_committed_godot_cpp() if existing else pin_godot_cpp())
 
     step(3, "Godot editor")
     chosen = choose_godot(args.godot)
@@ -243,20 +289,34 @@ def main(argv: list[str] | None = None) -> int:
 
     step(4, "Godot API version")
     apis = available_apis()
-    api = choose_api(godot_ver, apis)
-    if api is None:
-        print("godot-cpp has no extension_api-*.json files: is the submodule complete?")
-        return 1
-    apply_api(api, apis[api])
-    note = "."
-    if godot_ver is not None and godot_ver > api:
-        note = f" (the newest godot-cpp knows; it loads in your Godot {godot_ver[0]}.{godot_ver[1]} too)."
-    print(f"Targeting the Godot {api[0]}.{api[1]} API{note}")
+    godot_loads_it = True
+    if existing:
+        m = re.match(r"(\d+)\.(\d+)", config.getGodotVersion() or "")
+        target = (int(m.group(1)), int(m.group(2))) if m else None
+        api, message, godot_loads_it = target_for_existing(target, godot_ver, apis)
+        if api is None:
+            print(message)
+            return 1
+        apply_api(api, apis[api])
+        print(message)
+    else:
+        api = choose_api(godot_ver, apis)
+        if api is None:
+            print("godot-cpp has no extension_api-*.json files: is the submodule complete?")
+            return 1
+        apply_api(api, apis[api])
+        note = "."
+        if godot_ver is not None and godot_ver > api:
+            note = f" (the newest godot-cpp knows; it loads in your Godot {godot_ver[0]}.{godot_ver[1]} too)."
+        print(f"Targeting the Godot {api[0]}.{api[1]} API{note}")
 
     step(5, "Build profile")
-    config.setSelectedBuildProfile("none")
-    config.setGodotProjectFolder("")
-    print("The whole Godot API (no build profile); builds install into test_project/.")
+    if existing:
+        print(f"Kept: {config.getSelectedBuildProfile() or 'none'} (python setup.py > [1] changes it).")
+    else:
+        config.setSelectedBuildProfile("none")
+        config.setGodotProjectFolder("")
+        print("The whole Godot API (no build profile); builds install into test_project/.")
 
     step(6, "Editor debuggers")
     if chosen is not None:
@@ -274,8 +334,10 @@ def main(argv: list[str] | None = None) -> int:
     from tools.scons_helpers import run_tool_script
 
     os.environ["GODOTPP_NONINTERACTIVE"] = "1"
-    tests_run = chosen is not None
-    if chosen is not None and godot_ver is not None:
+    tests_run = chosen is not None and godot_loads_it
+    if not godot_loads_it:
+        print("Tests skipped: your Godot cannot load this plugin (see step 4).")
+    if tests_run and godot_ver is not None:
         from tools.gut_versions import OLDEST_TESTED_GODOT, ensure_gut_for
 
         if godot_ver < OLDEST_TESTED_GODOT:

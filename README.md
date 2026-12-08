@@ -106,6 +106,18 @@ When Easy Setup prints `Ready. Your extension builds and its tests pass.`, you a
 Godot API (no build profile: no "class not found" surprises) and the newest API your Godot can load. Prefer
 to choose every step yourself? Run `python setup.py` and pick `[c] Custom Setup Wizard`.
 
+**Cloning a plugin that already exists** (yours on another computer, or a teammate's):
+```sh
+git clone --recursive https://github.com/<you>/<your-plugin>.git && cd <your-plugin>
+python setup.py easy-setup
+```
+Do not rename it again. Easy Setup sees an existing plugin and keeps what its repository commits (the godot-cpp
+version, the target Godot API, the build profile), so you build exactly what CI builds; it finds your Godot,
+installs the GUT that runs on it, builds and tests. A Godot older than the plugin's target cannot load it:
+Easy Setup says which Godot to install. To move the plugin to newer versions on purpose: `python setup.py
+easy-setup --newest` (newest godot-cpp, the newest API your Godot loads), then commit the change; CI follows the
+new target by itself.
+
 Your Godot game does not have to live in this repository: `python setup.py` > `[1]` > **Select Godot Project
 Folder** points the builds at any project on your disk, so only your C++ code needs to be on GitHub.
 

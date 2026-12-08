@@ -78,6 +78,61 @@ class EasySetupTest(unittest.TestCase):
         self.assertEqual(easy_setup.choose_api(None, apis), (4, 7))
         self.assertIsNone(easy_setup.choose_api((4, 7), {}))
 
+    def test_an_existing_plugin_keeps_the_target_its_repository_commits(self) -> None:
+        # A teammate's clone of a plugin made for 4.5 must not be retargeted to their Godot.
+        apis = {(4, 5): "a", (4, 6): "b", (4, 7): "c"}
+        api, note, ok = easy_setup.target_for_existing((4, 5), (4, 7), apis)
+        self.assertEqual((api, ok), ((4, 5), True))
+        self.assertIn("4.5", note)
+        api, note, ok = easy_setup.target_for_existing((4, 7), (4, 6), apis)
+        self.assertEqual((api, ok), ((4, 7), False), "a Godot older than the target cannot load the plugin")
+        self.assertIn("Godot 4.7 or newer", note)
+        api, note, ok = easy_setup.target_for_existing((4, 7), None, apis)
+        self.assertEqual((api, ok), ((4, 7), True))
+        api, note, ok = easy_setup.target_for_existing((4, 9), (4, 7), apis)
+        self.assertEqual((api, ok), ((4, 7), True), "a target godot-cpp does not know falls back to the newest usable")
+        self.assertIn("4.9", note)
+
+    def test_easy_setup_keeps_an_existing_plugins_settings(self) -> None:
+        from unittest import mock
+
+        calls: list[str] = []
+        with (
+            mock.patch.object(easy_setup, "missing_tools", return_value=[]),
+            mock.patch.object(easy_setup, "pin_godot_cpp", side_effect=lambda: calls.append("pin") or "pinned"),
+            mock.patch.object(
+                easy_setup, "use_committed_godot_cpp", side_effect=lambda: calls.append("keep") or "kept"
+            ),
+            mock.patch.object(easy_setup, "choose_godot", return_value=None),
+            mock.patch.object(easy_setup, "available_apis", return_value={(4, 5): "a.json", (4, 7): "c.json"}),
+            mock.patch.object(easy_setup, "apply_api", side_effect=lambda v, f: calls.append(f"api {v}")),
+            mock.patch.object(easy_setup.config, "getPluginName", return_value="my_plugin"),
+            mock.patch.object(easy_setup.config, "getGodotVersion", return_value="4.5"),
+            mock.patch.object(
+                easy_setup.config, "setSelectedBuildProfile", side_effect=lambda v: calls.append("profile")
+            ),
+            mock.patch("builtins.print"),
+        ):
+            self.assertEqual(easy_setup.main(["--no-build"]), 0)
+        self.assertEqual(calls, ["keep", "api (4, 5)"], "same godot-cpp, same target, same build profile")
+        calls.clear()
+        with (
+            mock.patch.object(easy_setup, "missing_tools", return_value=[]),
+            mock.patch.object(easy_setup, "pin_godot_cpp", side_effect=lambda: calls.append("pin") or "pinned"),
+            mock.patch.object(easy_setup, "choose_godot", return_value=None),
+            mock.patch.object(easy_setup, "available_apis", return_value={(4, 5): "a.json", (4, 7): "c.json"}),
+            mock.patch.object(easy_setup, "apply_api", side_effect=lambda v, f: calls.append(f"api {v}")),
+            mock.patch.object(easy_setup.config, "getPluginName", return_value="my_plugin"),
+            mock.patch.object(easy_setup.config, "getGodotVersion", return_value="4.5"),
+            mock.patch.object(
+                easy_setup.config, "setSelectedBuildProfile", side_effect=lambda v: calls.append("profile")
+            ),
+            mock.patch.object(easy_setup.config, "setGodotProjectFolder"),
+            mock.patch("builtins.print"),
+        ):
+            self.assertEqual(easy_setup.main(["--no-build", "--newest"]), 0)
+        self.assertEqual(calls, ["pin", "api (4, 7)", "profile"], "--newest retargets on purpose")
+
 
 if __name__ == "__main__":
     unittest.main()
