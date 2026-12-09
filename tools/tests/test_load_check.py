@@ -4,10 +4,12 @@ template picking and the ranged download, without a Godot or a network."""
 
 from __future__ import annotations
 
+import importlib
 import http.server
 import io
 import os
 import shutil
+import sys
 import tempfile
 import threading
 import unittest
@@ -129,25 +131,36 @@ class AddonAndPresetTest(unittest.TestCase):
     def test_every_preset_ci_uses_exists_with_its_path(self) -> None:
         project = ROOT / "tools" / "runtime_check"
         names = load_check.preset_names(project)
-        workflow = (ROOT / ".github" / "workflows" / "build-plugin.yml").read_text(encoding="utf-8")
-        for name in (
-            "Linux",
-            "Linux arm64",
-            "Windows",
-            "Windows arm64",
-            "macOS",
-            "Web",
-            "Web (threads)",
-            "Android",
-            "iOS",
-        ):
-            self.assertIn(name, names)
-            self.assertIn(f'preset: "{name}"', workflow, f"CI never runs the {name} preset")
+        sys.path.insert(0, str(ROOT / ".github" / "scripts"))
+        check_build = importlib.import_module("check_build")
+
+        targets = [("linux", a) for a in ("x86_64", "x86_32", "arm64", "arm32")]
+        targets += [("windows", a) for a in ("x86_64", "x86_32", "arm64")]
+        targets += [("macos", "universal"), ("web", "wasm32"), ("ios", "arm64")]
+        targets += [("android", a) for a in load_check.ANDROID_ABIS]
+        used = set()
+        for platform, arch in targets:
+            for threads in ("no", "yes") if platform == "web" else ("",):
+                args = check_build.plan(platform, arch, threads)[1]
+                used.add(args[args.index("--export") + 1])
+        self.assertEqual(len(used), 12, "one preset per desktop architecture, two web, Android, iOS")
+        for name in used:
+            self.assertIn(name, names, f"CI exports the {name} preset")
             self.assertTrue(str(load_check.export_path(project, name)).startswith(str(project / "out")))
         with self.assertRaises(SystemExit):
             load_check.export_path(project, "Nintendo")
         presets = (project / "export_presets.cfg").read_text(encoding="utf-8")
         self.assertEqual(presets.count("variant/extensions_support=true"), 2, "both web presets load GDExtensions")
+
+    def test_an_android_check_exports_only_its_abi(self) -> None:
+        project = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, project)
+        shutil.copy(ROOT / "tools" / "runtime_check" / "export_presets.cfg", project)
+        load_check.restrict_android_abi(project, "x86")
+        text = (project / "export_presets.cfg").read_text(encoding="utf-8")
+        self.assertIn("architectures/x86=true", text)
+        for other in ("armeabi-v7a", "arm64-v8a", "x86_64"):
+            self.assertIn(f"architectures/{other}=false", text)
 
 
 class TemplatesTest(unittest.TestCase):

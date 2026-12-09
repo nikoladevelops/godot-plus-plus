@@ -197,3 +197,4 @@ nbdist/
 
 # This machine's Godot paths (tools/config_manager.py): never committed
 tools/config.local.json
+/load_check/

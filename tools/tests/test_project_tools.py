@@ -4,9 +4,11 @@ wrapper (binding regeneration, stamps), the binary verdicts and the updater's gl
 
 from __future__ import annotations
 
+import importlib
 import fnmatch
 import json
 import re
+import sys
 import shutil
 import subprocess
 import tempfile
@@ -436,23 +438,23 @@ class CiWorkflowTest(unittest.TestCase):
         self.assertIn("android_ndk_release", text)
         self.assertIn("--ndk=", text)
         self.assertNotIn("JAVA_HOME_17", text, "the JDK comes from the table (setup-java)")
-        self.assertIn("steps.versions.outputs.jdk", text)
+        self.assertIn("fromJson(needs.init-config.outputs.versions).jdk", text)
 
-    def test_every_build_the_runner_can_execute_loads_in_godot(self) -> None:
+    def test_every_build_job_runs_its_own_library(self) -> None:
+        """Every build matrix entry has a runtime check (check_build.py plans it), which no input
+        can turn off, and merge / release wait for it (they need the build jobs)."""
+        sys.path.insert(0, str(ROOT / ".github" / "scripts"))
+        check_build = importlib.import_module("check_build")
+
         text = (ROOT / ".github/workflows/build-plugin.yml").read_text(encoding="utf-8")
-        checked = set(re.findall(r"\{ platform: (\w+), arch: (\w+), load_check: \w+,", text))
-        self.assertEqual(
-            checked,
-            {
-                ("linux", "x86_32"),
-                ("linux", "x86_64"),
-                ("linux", "arm64"),
-                ("windows", "x86_32"),
-                ("windows", "x86_64"),
-                ("macos", "universal"),
-            },
-        )
-        self.assertIn("tools/load_check.py --from-build bin", text)
+        entries = re.findall(r"\{ platform: (\w+), arch: (\w+),[^}]*?(?:threads: \"(\w+)\")?[^}]*\}", text)
+        self.assertEqual(len(entries), 15, "the build matrix changed: check this test")
+        for platform, arch, threads in entries:
+            check_build.plan(platform, arch, threads)  # raises for a target without a check
+        self.assertEqual(text.count("python .github/scripts/check_build.py"), 3)  # desktop/web, xvfb, Android
+        self.assertNotIn("runtime_check:", text, "the runtime check is never optional")
+        self.assertNotIn("runtime-check:", text, "the runtime check runs in the build job, not a job of its own")
+        self.assertIn("needs: [init-config, build]", text, "merge waits for every build and its check")
 
     def test_tool_tests_run_on_every_os(self) -> None:
         text = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")

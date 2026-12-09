@@ -474,13 +474,19 @@ The SCons layer (`SConstruct`, `tools/scons_build_helpers.py`,
 template and in BlastBullets2D, and so is `.github/workflows/build-plugin.yml`:
 fix both.
 
-Load checks in CI: every build job whose runner can execute the library it built
-(Linux x86_64 / x86_32 / arm64, Windows x86_64 / x86_32, macOS) installs the official
-editor of the target Godot (`install_godot.py`, `--arch x86_32` for the 32-bit one)
-and runs `load_check.py --from-build bin` (manifest + that `bin/`, editor entries
-forced to the release library): a broken architecture fails its own job. The
-runtime-check job then exports the MERGED zip on every platform (web, Android, iOS,
-Windows arm64 too) and on each Godot version `godot_matrix.py` picks.
+Runtime check in CI: EVERY build job runs the library it built
+(`.github/scripts/check_build.py`), on every Godot version `godot_matrix.py` picks; it
+cannot be turned off, and merge / release need every build job. It installs the official
+editor (`install_godot.py`, the 32-bit one for x86_32) and the export templates of that
+platform, puts the manifest + this `bin/` into a fresh project (`load_check.py
+--from-build`, editor entries forced to the release library), exports exactly this
+platform and architecture and runs the game: Linux x86_64 (also windowed under xvfb) /
+x86_32 / arm64 / arm32 (qemu-user, `QEMU_LD_PREFIX`), Windows x86_64 / x86_32 / arm64 (built
+natively on `windows-11-arm`), macOS (arm64, then the x86_64 slice through Rosetta), web
+in headless Chromium, each Android ABI in an emulator (`--android-abi`; the x86_64 images
+of API 31+ have no 32-bit ABIs, so arm32 and x86 use API 30), iOS built with xcodebuild.
+Targets the editor cannot load (web, Android, iOS, arm32) use `--export-only`: the
+export still packs the library, and the run is the check.
 
 CI builds go through `tools/ci_build.py` (`build` in the release workflow, `run`
 in the Tests workflow): the step prints a summary (progress, distinct warnings,

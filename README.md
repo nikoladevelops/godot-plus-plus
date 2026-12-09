@@ -338,15 +338,13 @@ page). Godot's web export templates must be installed (Editor > Manage Export Te
   candidate (a new Godot joins the day it is out; **Run workflow** takes an exact list too), each with the load
   check; web builds; portability, GNU-unique-symbol, editor smoke and release-library checks on Linux;
   sanitizers weekly.
-- **Every build is loaded** (`build-plugin.yml`): each build job whose runner can run what it built (Linux x86_64,
-  x86_32 and arm64, Windows x86_64 and x86_32, macOS) loads its library in the official Godot editor of your
-  target version and runs the load check scene, so a broken architecture fails its own job.
-- **The runtime check** (`build-plugin.yml`, after the plugin zip is built): the zip you would ship goes into the
-  fresh project, which is exported and **run** on every platform and on each of those Godot versions: Linux and
-  Windows (x86_64 and arm64 runners) and macOS as desktop games (Linux also in a window with real rendering),
-  the web build in headless Chromium (threaded and not), Android in an emulator; the iOS export is compiled with
-  Xcode. A plugin that fails to load anywhere fails the run, with the game's output in the log, and no release
-  is made.
+- **The runtime check** (`build-plugin.yml`, in every build job, always on): the library the job just built goes
+  into the fresh project, which is exported for exactly that platform and architecture and **run**, on each of
+  those Godot versions: Linux x86_64 (also in a window with real rendering), x86_32, arm64 and arm32 (under
+  qemu), Windows x86_64, x86_32 and arm64, macOS (Apple Silicon, and Intel through Rosetta), the web build in
+  headless Chromium (threaded and not), every Android architecture in an emulator, and the iOS export compiled
+  with Xcode. A library that fails to load fails its own build job, with the game's output in the log, and no
+  zip is merged and no release is made.
 
 ---
 
@@ -543,8 +541,7 @@ you ship, run `python setup.py check` and, on Linux, `python setup.py sanitize` 
 | Use Cache | on | Reuses compiled files from the last run (see below). |
 | Export the test project zip | on | Also uploads `test_project_unzip_me`. |
 | Clear All Cache | off | Deletes every cache of the repository first, so this run compiles from scratch. |
-| Runtime check | on | Exports a fresh game with the zip for every platform and runs it (see Testing). |
-| Runtime check Godot versions | empty | Exact Godot releases for the runtime check (`4.7.2-stable,4.8-rc3`); empty picks them from your target. |
+| Runtime check Godot versions | empty | Exact Godot releases each build is run on (`4.7.2-stable,4.8-rc3`); empty picks them from your target. |
 | Release tag | empty | Attaches both zips to the GitHub release of this tag (see above). Empty: no release. |
 | Release as a draft | on | The new release waits on the Releases page for you to publish it. |
 
