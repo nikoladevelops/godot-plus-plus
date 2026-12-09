@@ -164,6 +164,19 @@ class AddonAndPresetTest(unittest.TestCase):
         for other in ("armeabi-v7a", "arm64-v8a", "x86_64"):
             self.assertIn(f"architectures/{other}=false", text)
 
+    def test_a_software_gpu_uniform_limit_is_runner_noise_only_on_swiftshader(self) -> None:
+        chain = (
+            "E/godot: ERROR: SceneShaderGLES3: Program linking failed:\n"
+            "E/godot: Fragment shader active uniforms exceed GL_MAX_FRAGMENT_UNIFORM_VECTORS (261)\n"
+            "E/godot: ERROR: Method/function failed.\n"
+            "E/godot: WARNING: shader failed to compile, unable to bind shader.\n"
+        )
+        swiftshader = "I/godot: OpenGL API OpenGL ES 3.0 (OpenGL ES 3.0 SwiftShader 4.0.0.1) - Compatibility\n"
+        self.assertEqual(load_check.problems(CLEAN + swiftshader + chain, None), [])
+        self.assertTrue(load_check.problems(CLEAN + chain, None), "a real GPU with this error fails")
+        other = "E/godot: ERROR: Something else broke.\n"
+        self.assertTrue(load_check.problems(CLEAN + swiftshader + chain + other, None))
+
 
 class TemplatesTest(unittest.TestCase):
     def test_release_tags_from_godot_versions(self) -> None:
