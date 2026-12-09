@@ -118,7 +118,7 @@ on:
 
 jobs:
   # The plugin name, the tool versions of the target Godot (ONE table: tools/godot_versions.py,
-  # `python setup.py versions`) and the Godot releases the plugin is checked on.
+  # `python3 tools/godot_versions.py`) and the Godot releases the plugin is checked on.
   init-config:
     runs-on: ubuntu-22.04
     outputs:
@@ -139,7 +139,7 @@ jobs:
 
       - name: Tool versions of the target Godot (tools/godot_versions.py)
         id: versions
-        run: python3 setup.py versions --github-output
+        run: python3 tools/godot_versions.py --github-output
 
       - name: Godot versions to check on
         id: godot
@@ -233,7 +233,7 @@ jobs:
       # Web: the extension must be built with the Emscripten of Godot's own web export
       # templates (it is a side module of Godot's main module); Android with the NDK of its
       # Android templates. Both come from the target Godot's row of tools/godot_versions.py
-      # (init-config), the table `python setup.py build-web` / `doctor` check too.
+      # (init-config), the table local web and Android builds check too.
       - name: Fail without a known Emscripten
         if: ${{ matrix.target.platform == 'web' && fromJson(needs.init-config.outputs.versions).emscripten == '' }}
         run: |
@@ -357,7 +357,10 @@ jobs:
       # web, Windows arm64 and Linux arm32 are cross-compiled here: the runtime check runs them.
       - name: Install i386 runtime (the 32-bit Godot editor)
         if: ${{ matrix.target.load_check == 'x86_32' && matrix.target.platform == 'linux' }}
-        run: sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends libc6-i386 > /dev/null
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get -o Acquire::Retries=3 update -qq
+          sudo apt-get -o Acquire::Retries=3 install -y -qq --no-install-recommends libc6:i386 libfontconfig1:i386 > /dev/null
       - name: Install Godot ${{ needs.init-config.outputs.build_godot }} (load check)
         if: ${{ matrix.target.load_check != '' && matrix.target.load_check != null }}
         shell: bash
@@ -526,7 +529,7 @@ jobs:
       - name: Install Godot ${{ matrix.godot }}
         run: python .github/scripts/install_godot.py ${{ matrix.godot }}
       - name: Install its ${{ matrix.target.templates }} export templates
-        run: python setup.py install-templates ${{ matrix.target.templates }} --godot ${{ matrix.godot }}
+        run: python tools/export_templates.py ${{ matrix.target.templates }} --godot ${{ matrix.godot }}
 
       - name: Desktop export, run in a window and headless
         if: ${{ matrix.target.templates == 'linux' }}
@@ -549,7 +552,7 @@ jobs:
       - name: Tool versions of Godot ${{ matrix.godot }} (tools/godot_versions.py)
         id: versions
         shell: bash
-        run: python setup.py versions --godot ${{ matrix.godot }} --github-output
+        run: python tools/godot_versions.py --godot ${{ matrix.godot }} --github-output
       - name: JDK ${{ steps.versions.outputs.jdk }} (Godot's Android export)
         if: ${{ matrix.target.templates == 'android' }}
         uses: actions/setup-java@v5

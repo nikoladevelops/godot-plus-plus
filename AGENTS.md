@@ -463,7 +463,7 @@ ONE version table: `tools/godot_versions.py` holds, per Godot minor version, the
 Emscripten, Android NDK / SDK / build-tools, JDK, macOS / iOS minimums and GUT of
 Godot's own official builds (sources in its docstring). Every tool reads it
 (`required_emscripten`, `gut_for_godot`, `apple_min_versions`, doctor's and the
-build's `ndk_version`), both workflows read it through `python setup.py versions
+build's `ndk_version`), both workflows read it through `python tools/godot_versions.py
 --github-output` (init-config's `versions` JSON), and `--readme` regenerates the
 README table (a tool test fails when it is stale). A new Godot: add its row, never
 a number in a workflow (a tool test rejects hard-coded Emscripten / NDK / JDK).

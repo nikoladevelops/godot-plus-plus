@@ -428,7 +428,7 @@ class CiWorkflowTest(unittest.TestCase):
             text = (ROOT / ".github/workflows" / wf).read_text(encoding="utf-8")
             hard_coded = r"(em-version|version):\s*\d+\.\d+\.\d+"
             self.assertNotRegex(text, hard_coded, f"{wf} hard-codes an Emscripten version")
-            self.assertIn("setup.py versions --github-output", text, wf)
+            self.assertIn("tools/godot_versions.py --github-output", text, wf)
 
     def test_android_tool_versions_come_from_the_table(self) -> None:
         text = (ROOT / ".github/workflows/build-plugin.yml").read_text(encoding="utf-8")

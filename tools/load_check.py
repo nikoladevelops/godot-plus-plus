@@ -332,13 +332,24 @@ def find_java(env: dict[str, str]) -> Path | None:
     return Path(java).resolve().parent.parent if java else None
 
 
+def android_sdk(env: dict[str, str]) -> Path | None:
+    """The Android SDK: doctor's search when this project has it, else ANDROID_HOME /
+    ANDROID_SDK_ROOT / ~/Android/Sdk (a plugin repo with only the shared tools)."""
+    try:
+        from tools.doctor import find_android_sdk
+    except ImportError:
+        for p in (env.get("ANDROID_HOME"), env.get("ANDROID_SDK_ROOT"), str(Path.home() / "Android" / "Sdk")):
+            if p and (Path(p) / "platform-tools").is_dir():
+                return Path(p)
+        return None
+    return find_android_sdk(env, Path.home(), platform.system())
+
+
 def android_environment(godot: str, work: Path, env: dict[str, str]) -> dict[str, str]:
     """Editor settings of their own for an Android export (SDK, JDK, debug keystore), so
     yours are never touched: Godot reads them from XDG_CONFIG_HOME on Linux. The release
     export signs with the same debug keystore (GODOT_ANDROID_KEYSTORE_RELEASE_*)."""
-    from tools.doctor import find_android_sdk
-
-    sdk = find_android_sdk(env, Path.home(), platform.system())
+    sdk = android_sdk(env)
     java = find_java(env)
     if sdk is None or java is None:
         raise SystemExit(
