@@ -536,8 +536,8 @@ then `python setup.py export-test-project`.
 The workflow can publish the release itself, so you never download and re-upload the zips:
 
 - **Push a version tag:** `git tag v1.0.0 && git push origin v1.0.0`. The workflow builds every platform and,
-  when all jobs are green, makes a **draft** release `v1.0.0` with both zips attached and notes listing the
-  commits since your last release. Open **Releases**, read it over and press **Publish release**.
+  when all jobs are green, makes a **draft** release `v1.0.0` with both zips attached and GitHub's generated
+  notes (pull requests merged since your last release, and a link to every commit in between). Open **Releases**, read it over and press **Publish release**.
 - **Or from Run workflow:** type the tag into **Release tag** (`v1.0.0`); untick **Release as a draft** to publish
   at once. A tag that does not exist yet is created at the commit you built.
 
