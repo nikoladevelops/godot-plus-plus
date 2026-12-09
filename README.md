@@ -235,7 +235,7 @@ them: `clang-format` (`pip install clang-format`), GCC on Linux for `sanitize`, 
 | Linux x86_64 / x86_32 / arm64 / arm32 | `python setup.py build --platform linux --arch x86_64` | GCC or Clang (32-bit: `gcc-multilib g++-multilib`) |
 | macOS (universal) | `python setup.py build --platform macos` | Xcode on a Mac |
 | iOS | `python setup.py build --platform ios` | Xcode on a Mac |
-| Android arm64 / arm32 / x86_64 / x86_32 | `python setup.py build --platform android --arch arm64` | Android SDK + the NDK version godot-cpp uses |
+| Android arm64 / arm32 / x86_64 / x86_32 | `python setup.py build --platform android --arch arm64` | Android SDK + the NDK of your Godot ([table](#tool-versions-per-godot-version)) |
 | Web (threads on / off) | `python setup.py build-web --threads yes` / `--threads no` | Emscripten matching your Godot (see [Web](#web)) |
 | Every platform at once | GitHub > Actions > **Build GDExtension Cross Platform Plugin** > Run workflow | nothing local |
 
@@ -256,26 +256,42 @@ Actions minutes (macOS minutes count 10x).
 > for you) and ship the Linux libraries the GitHub workflow builds (Ubuntu 22.04, glibc 2.35, baseline
 > x86-64: verified portable). Your local build is fine for your own testing.
 
+### Tool versions per Godot version
+
+Your plugin is built and tested with the tools Godot's own official builds use for the Godot version you
+target (`godotVersion` in `tools/config.json`). This table lives in ONE place, `tools/godot_versions.py`
+(with where each number comes from); every build tool, `doctor`, the tests and both CI workflows read it, so
+changing your target Godot changes all of them at once. `python setup.py versions` prints it with your target
+marked.
+
+<!-- godot-versions:start (generated: python setup.py versions --readme) -->
+| Godot | Emscripten (web) | Android NDK | Android SDK (target / min) | Build-tools | JDK | macOS min | iOS min | GUT (tests) |
+|---|---|---|---|---|---|---|---|---|
+| 4.5 | 4.0.10 | r28b (28.1.13356709) | 35 / 24 | 35.0.1 | 17 | 10.13 | 12.0 | 9.5.0 |
+| 4.6 | 4.0.20 | r29 (29.0.14206865) | 36 / 24 | 36.1.0 | 17 | 10.13 | 14.0 | 9.6.1 |
+| 4.7 | 4.0.20 | r29 (29.0.14206865) | 36 / 24 | 36.1.0 | 17 | 10.13 | 14.0 | 9.7.1 |
+| 4.8 | 6.0.12 | r29 (29.0.14206865) | 36 / 24 | 36.1.0 | 17 | 11.0 | 15.0 | 9.7.1 |
+<!-- godot-versions:end -->
+
+- **Emscripten** must match exactly (see [Web](#web)); a Godot newer than the table has no known version.
+- **Android NDK**: `python setup.py build --platform android` builds with it (`sdkmanager --install "ndk;<version>"`).
+- **JDK** is what Godot's Android export (Gradle) needs; **macOS / iOS min** are written into the Apple builds.
+- **GUT**: the release the tests install (`python setup.py install-gut`).
+
 ### Web
 
 A web plugin is a side module of Godot's web build, so it must be built with the **same Emscripten version**
-as Godot's web export templates:
-
-| Godot | Emscripten |
-|---|---|
-| 4.5 | 4.0.10 |
-| 4.6, 4.7 | 4.0.20 |
-| 4.8 | 6.0.12 |
+as Godot's web export templates (the Emscripten column [above](#tool-versions-per-godot-version)).
 
 ```sh
 git clone https://github.com/emscripten-core/emsdk.git ~/emsdk && cd ~/emsdk
-./emsdk install 4.0.20 && ./emsdk activate 4.0.20   # the version for your Godot (table above)
+./emsdk install 4.0.20 && ./emsdk activate 4.0.20   # the version for your Godot (python setup.py versions)
 cd <your project> && python setup.py build-web     # finds ~/emsdk by itself, or: source ~/emsdk/emsdk_env.sh
 python setup.py export-web                          # exports test_project and opens it in your browser
 ```
 
 `build-web` refuses a mismatched Emscripten and says which one to install; the CI workflows use the same table
-(`tools/build.py`). `export-web` builds the `.wasm` it needs, adds a web export preset with **GDExtension
+(`tools/godot_versions.py`). `export-web` builds the `.wasm` it needs, adds a web export preset with **GDExtension
 support on** (Godot's web exports load no extension without it), exports, and serves the game with the headers
 threaded web exports need (a plain `python -m http.server` sends neither, so threaded exports stop at a blank
 page). Godot's web export templates must be installed (Editor > Manage Export Templates).
@@ -322,6 +338,9 @@ page). Godot's web export templates must be installed (Editor > Manage Export Te
   candidate (a new Godot joins the day it is out; **Run workflow** takes an exact list too), each with the load
   check; web builds; portability, GNU-unique-symbol, editor smoke and release-library checks on Linux;
   sanitizers weekly.
+- **Every build is loaded** (`build-plugin.yml`): each build job whose runner can run what it built (Linux x86_64,
+  x86_32 and arm64, Windows x86_64 and x86_32, macOS) loads its library in the official Godot editor of your
+  target version and runs the load check scene, so a broken architecture fails its own job.
 - **The runtime check** (`build-plugin.yml`, after the plugin zip is built): the zip you would ship goes into the
   fresh project, which is exported and **run** on every platform and on each of those Godot versions: Linux and
   Windows (x86_64 and arm64 runners) and macOS as desktop games (Linux also in a window with real rendering),

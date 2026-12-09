@@ -91,7 +91,7 @@ jobs:
 
   web:
     # The extension built for the web with the Emscripten of Godot's own web
-    # templates (tools/build.py EMSCRIPTEN_FOR_GODOT), threaded and not.
+    # templates (tools/godot_versions.py, the target Godot's row), threaded and not.
     name: Web build
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -103,12 +103,17 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install scons
-      - name: Emscripten version for the target Godot
-        id: emver
-        run: echo "version=$(python -c "from tools.build import required_emscripten; from tools.config_manager import config; print(required_emscripten(config.getGodotVersion()))")" >> "$GITHUB_OUTPUT"
+      - name: Tool versions of the target Godot (tools/godot_versions.py)
+        id: versions
+        run: python setup.py versions --github-output
+      - name: Fail without a known Emscripten
+        if: ${{ steps.versions.outputs.emscripten == '' }}
+        run: |
+          echo "::error::No Emscripten version known for this Godot version (add its row to tools/godot_versions.py)"
+          exit 1
       - uses: emscripten-core/setup-emsdk@v16
         with:
-          version: ${{ steps.emver.outputs.version }}
+          version: ${{ steps.versions.outputs.emscripten }}
       - name: Web build (Thread Support on)
         run: python tools/ci_build.py run --log build-web-threads.log -- python setup.py build-web --threads yes
       - name: Web build (Thread Support off)

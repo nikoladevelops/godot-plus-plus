@@ -8,6 +8,7 @@ src/register_types.cpp) with the plugin you built (or a release zip).
     python setup.py load-check --export Web --serve   # + export for the web, serve it and open your browser
     python setup.py load-check --export Web --browser # + run it in headless Chromium (pip install playwright)
     python setup.py load-check --addon releases/my_plugin.zip --export Windows   # check a release zip (CI)
+    python setup.py load-check --from-build bin       # the libraries a build just wrote to bin/ (CI build jobs)
     python setup.py load-check --verify logcat.txt    # check a log captured elsewhere (Android, iOS, a browser)
 
 A check fails on: no "Plugin successfully loaded on" line, the game's own
@@ -177,6 +178,29 @@ def unpack_addon(source: Path, scratch: Path) -> Path:
         names = ", ".join(str(m.relative_to(source)) for m in manifests)
         raise SystemExit(f"more than one .gdextension under {source} ({names}): pass the plugin folder itself")
     return manifests[0].parent
+
+
+def addon_from_build(bin_dir: Path, scratch: Path) -> Path:
+    """A plugin folder made of this repo's manifest and the libraries a build wrote to
+    `bin_dir` (a CI build job holds one platform's release build). With no debug build in
+    it the editor entries point at the release libraries, like the release zip's manifest."""
+    from tools.config_manager import config
+    from tools.gdextension_file_helper import force_editor_target_to_release
+
+    name = config.getPluginName()
+    manifest = ROOT / f"{name}.gdextension"
+    if not manifest.is_file():
+        raise SystemExit(f"no manifest {manifest.name} in {ROOT}")
+    if not bin_dir.is_dir() or not any(p.is_file() for p in bin_dir.rglob("*")):
+        raise SystemExit(f"no built library under {bin_dir}: build first")
+    dest = scratch / "build" / name
+    shutil.copytree(bin_dir, dest / "bin")
+    if (ROOT / "icons").is_dir():
+        shutil.copytree(ROOT / "icons", dest / "icons")
+    shutil.copy2(manifest, dest / manifest.name)
+    if not any("template_debug" in p.name for p in bin_dir.rglob("*")):
+        force_editor_target_to_release(dest / manifest.name)
+    return dest
 
 
 def prepare(addon: Path, dest: Path) -> Path:
@@ -476,6 +500,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--godot", help="Godot editor binary (default: GODOT_BIN, then your configured Godot)")
     ap.add_argument("--addon", type=Path, help="plugin folder or release zip (default: the one your build installed)")
+    ap.add_argument("--from-build", type=Path, metavar="BIN", help="the libraries a build wrote to this folder (bin)")
     ap.add_argument(
         "--export", action="append", default=[], metavar="PRESET", help="export with this preset (repeatable)"
     )
@@ -505,7 +530,13 @@ def main(argv: list[str] | None = None) -> int:
     work = args.work.resolve()
     work.mkdir(parents=True, exist_ok=True)
     scratch = Path(tempfile.mkdtemp(prefix="addon_", dir=work))
-    addon = unpack_addon((args.addon or default_addon()).resolve(), scratch)
+    if args.from_build and args.addon:
+        print("--from-build and --addon: pass one of them")
+        return 2
+    if args.from_build:
+        addon = addon_from_build(args.from_build.resolve(), scratch)
+    else:
+        addon = unpack_addon((args.addon or default_addon()).resolve(), scratch)
     project = prepare(addon, work / "project")
     print(f"Godot: {godot}\nPlugin: {addon}\nProject: {project}")
     ok = import_project(godot, project, args.verbose)

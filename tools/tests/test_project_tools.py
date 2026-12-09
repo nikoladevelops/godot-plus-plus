@@ -422,12 +422,37 @@ class CiWorkflowTest(unittest.TestCase):
 
         self.assertIsNotNone(
             build.required_emscripten(config.getGodotVersion()),
-            "add the configured Godot version to EMSCRIPTEN_FOR_GODOT",
+            "add the configured Godot version's row to tools/godot_versions.py",
         )
         for wf in ("build-plugin.yml", "tests.yml"):
             text = (ROOT / ".github/workflows" / wf).read_text(encoding="utf-8")
-            self.assertNotRegex(text, r"em-version:\s*\d", f"{wf} hard-codes an Emscripten version")
-            self.assertIn("required_emscripten", text, wf)
+            hard_coded = r"(em-version|version):\s*\d+\.\d+\.\d+"
+            self.assertNotRegex(text, hard_coded, f"{wf} hard-codes an Emscripten version")
+            self.assertIn("setup.py versions --github-output", text, wf)
+
+    def test_android_tool_versions_come_from_the_table(self) -> None:
+        text = (ROOT / ".github/workflows/build-plugin.yml").read_text(encoding="utf-8")
+        self.assertNotRegex(text, r"ndk-version:\s*r\d", "the NDK is hard-coded: use the versions output")
+        self.assertIn("android_ndk_release", text)
+        self.assertIn("--ndk=", text)
+        self.assertNotIn("JAVA_HOME_17", text, "the JDK comes from the table (setup-java)")
+        self.assertIn("steps.versions.outputs.jdk", text)
+
+    def test_every_build_the_runner_can_execute_loads_in_godot(self) -> None:
+        text = (ROOT / ".github/workflows/build-plugin.yml").read_text(encoding="utf-8")
+        checked = set(re.findall(r"\{ platform: (\w+), arch: (\w+), load_check: \w+,", text))
+        self.assertEqual(
+            checked,
+            {
+                ("linux", "x86_32"),
+                ("linux", "x86_64"),
+                ("linux", "arm64"),
+                ("windows", "x86_32"),
+                ("windows", "x86_64"),
+                ("macos", "universal"),
+            },
+        )
+        self.assertIn("tools/load_check.py --from-build bin", text)
 
     def test_tool_tests_run_on_every_os(self) -> None:
         text = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")

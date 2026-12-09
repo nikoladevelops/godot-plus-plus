@@ -12,7 +12,7 @@ from unittest import mock
 from tools import build, doctor, link_godot
 from tools.tests.helpers import ROOT
 
-NDK = doctor.android_ndk_version(ROOT / "godot-cpp")
+NDK = doctor.android_ndk_version()
 
 
 def make_sdk(home: Path, *ndks: str, where: tuple[str, ...] = ("Android", "Sdk")) -> Path:
@@ -31,8 +31,11 @@ def make_emsdk(home: Path, version: str) -> Path:
 
 
 class AndroidTest(unittest.TestCase):
-    def test_the_ndk_version_is_read_from_godot_cpp(self) -> None:
+    def test_the_ndk_version_is_the_one_of_the_target_godot(self) -> None:
         self.assertRegex(NDK or "", r"^\d+\.\d+\.\d+$")
+        self.assertEqual(doctor.android_ndk_version("4.5"), "28.1.13356709")
+        self.assertEqual(doctor.android_ndk_version("4.7"), "29.0.14206865")
+        self.assertRegex(doctor.godot_cpp_ndk_version(ROOT / "godot-cpp") or "", r"^\d+\.\d+\.\d+$")
 
     def test_nothing_installed_says_how_to_install(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

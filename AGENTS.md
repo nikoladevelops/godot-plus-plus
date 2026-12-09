@@ -63,6 +63,7 @@ without a command opens the interactive menu. On Linux/macOS use `python3` if
 
 ```sh
 python setup.py doctor [--platform P|all]   # what is installed / missing, with the exact fix (SDKs, Emscripten...)
+python setup.py versions [--godot 4.8]      # THE tool versions per Godot (Emscripten, NDK, JDK, GUT, Apple minimums)
 python setup.py easy-setup           # fresh clone -> configured, built and tested (finds Godot, newest stable godot-cpp)
 python setup.py api Node2D [--filter pos] [--inherited] | api --search mouse   # the real Godot API, godot-cpp types
 python setup.py new-class Weapon --base Resource [--dry-run|--remove]           # class + registration + test suite
@@ -210,7 +211,8 @@ in `~/Android/Sdk` or emsdk in `~/emsdk` is used even when ANDROID_HOME / PATH
 are not set). Then `python setup.py build --platform <p> [--arch <a>] [--release]`
 (it refuses at once, with the fix, when a toolchain is missing). Toolchains:
 Windows needs MSVC (or MinGW from Linux/macOS), macOS/iOS need Xcode on a Mac,
-Android needs `ANDROID_HOME` + the NDK, web needs Emscripten (§10.3). For every
+Android needs `ANDROID_HOME` + the NDK of the target Godot, web needs its Emscripten
+(§10.3; both from `tools/godot_versions.py`, `python setup.py versions`). For every
 platform at once, run the GitHub workflow `build-plugin.yml` (Actions tab >
 "Build GDExtension Cross Platform Plugin" > Run workflow): it works in private
 repositories too (they use your account's Actions minutes).
@@ -441,7 +443,7 @@ The release workflow (`build-plugin.yml`) does the same on CI and runs
 manifest names present, `reloadable = false`, no `template_debug`, no build
 leftovers; every binary is READ: architecture = its name, 64-bit Android 16 KB
 pages, macOS universal, Apple `@rpath` install names, the macOS / iOS minimums
-of the manifest's Godot (`tools/apple_helpers.py` `APPLE_MIN_FOR_GODOT`, also
+of the manifest's Godot (`tools/godot_versions.py` via `apple_min_versions`, also
 passed to godot-cpp: without it a build needs the runner's macOS 26), iOS
 `MinimumOSVersion`, web side modules). Linux arm32 cross compiles with
 `arm-linux-gnueabihf-g++` (godot-cpp adds no arm32 flags: an arm64 runner built
@@ -457,11 +459,28 @@ try the plugin. It ships only git-tracked files, minus
 plugins from `project.godot` and FAILS when a shipped file names a `res://` path
 the zip lacks (`tools/export_test_project.py`).
 
+ONE version table: `tools/godot_versions.py` holds, per Godot minor version, the
+Emscripten, Android NDK / SDK / build-tools, JDK, macOS / iOS minimums and GUT of
+Godot's own official builds (sources in its docstring). Every tool reads it
+(`required_emscripten`, `gut_for_godot`, `apple_min_versions`, doctor's and the
+build's `ndk_version`), both workflows read it through `python setup.py versions
+--github-output` (init-config's `versions` JSON), and `--readme` regenerates the
+README table (a tool test fails when it is stale). A new Godot: add its row, never
+a number in a workflow (a tool test rejects hard-coded Emscripten / NDK / JDK).
+
 The SCons layer (`SConstruct`, `tools/scons_build_helpers.py`,
-`tools/apple_helpers.py`, `tools/check_release_package.py`,
+`tools/apple_helpers.py`, `tools/godot_versions.py`, `tools/check_release_package.py`,
 `tools/export_test_project.py`, `tools/ci_build.py`) is the same file in this
-template and in BlastBullets2D, and `.github/workflows/build-plugin.yml` differs
-only in its Emscripten lookup: fix both.
+template and in BlastBullets2D, and so is `.github/workflows/build-plugin.yml`:
+fix both.
+
+Load checks in CI: every build job whose runner can execute the library it built
+(Linux x86_64 / x86_32 / arm64, Windows x86_64 / x86_32, macOS) installs the official
+editor of the target Godot (`install_godot.py`, `--arch x86_32` for the 32-bit one)
+and runs `load_check.py --from-build bin` (manifest + that `bin/`, editor entries
+forced to the release library): a broken architecture fails its own job. The
+runtime-check job then exports the MERGED zip on every platform (web, Android, iOS,
+Windows arm64 too) and on each Godot version `godot_matrix.py` picks.
 
 CI builds go through `tools/ci_build.py` (`build` in the release workflow, `run`
 in the Tests workflow): the step prints a summary (progress, distinct warnings,
@@ -505,8 +524,8 @@ check-binary` reports both; ship the Linux libraries the GitHub workflow builds
 ### 10.3 Web
 The extension is a side module of Godot's web build: it must be built with the
 SAME Emscripten as Godot's export templates (4.5: 4.0.10, 4.6–4.7: 4.0.20, 4.8: 6.0.12,
-from godotengine/build-containers Dockerfile.web per branch;
-`tools/build.py` `EMSCRIPTEN_FOR_GODOT`). `python setup.py build-web` checks
+from godotengine/build-containers Dockerfile.web per branch; the `emscripten` column
+of `tools/godot_versions.py`). `python setup.py build-web` checks
 it; `export-web` adds a preset with GDExtension support ON (Godot's web exports
 load no extension without it) and serves the export with the COOP/COEP headers
 threads need (`serve-web`). Verified: the exported test project ran ItemData's

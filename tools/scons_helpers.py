@@ -307,6 +307,13 @@ def run_scons_build(
         scons_args.append(f"arch={arch}")
     if threads:
         scons_args.append(f"threads={threads}")
+    if platform == "android":
+        # The NDK of Godot's own Android templates for the target version (tools/godot_versions.py).
+        from tools.godot_versions import row_for
+
+        row = row_for(godot_version)
+        if row is not None:
+            scons_args.append(f"ndk_version={row.android_ndk}")
 
     mode_label = "Debug" if target == "template_debug" else "Release"
 

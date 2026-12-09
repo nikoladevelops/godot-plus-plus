@@ -29,12 +29,15 @@ from pathlib import Path
 if str(Path(__file__).resolve().parent.parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from tools.godot_versions import ROWS  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 PROJECT = ROOT / "test_project"
 OLDEST_TESTED_GODOT = (4, 5)
 
-# Godot major.minor -> the GUT release installed for it.
-GUT_FOR_GODOT: dict[str, str] = {"4.5": "9.5.0", "4.6": "9.6.1", "4.7": "9.7.1", "4.8": "9.7.1"}
+# Godot major.minor -> the GUT release installed for it: the `gut` column of THE version
+# table (tools/godot_versions.py).
+GUT_FOR_GODOT: dict[str, str] = {row.godot: row.gut for row in ROWS}
 
 # GUT release -> the Godot versions (major.minor) it was measured to run on.
 GODOT_FOR_GUT: dict[str, tuple[str, ...]] = {

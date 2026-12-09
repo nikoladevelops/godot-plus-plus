@@ -35,30 +35,22 @@ if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from tools.config_manager import config
+from tools.godot_versions import ROWS, exact_row
 from tools.scons_helpers import host_platform, run_scons_build
 
 PLATFORMS = ("linux", "windows", "macos", "android", "ios", "web")
 ARCHS = ("x86_32", "x86_64", "arm32", "arm64", "universal", "wasm32")
 
-# Emscripten version of Godot's OFFICIAL web export templates, per Godot minor
-# version: `EMSCRIPTEN_VERSION` in godotengine/build-containers Dockerfile.web on
-# the branch of that version (`main` for the version in development). Unchanged
-# through every patch release of a branch (checked up to 4.5.2 / 4.6.3 / 4.7.2 and
-# 4.8-rc2, 2026-12-07). Not godotengine/godot's web_builds.yml EM_VERSION: that is
-# Godot's own CI (4.0.11 for 4.5-4.7), not what the shipped templates are built with.
-# Add a row when a new Godot ships.
-EMSCRIPTEN_FOR_GODOT: dict[str, str] = {
-    "4.5": "4.0.10",
-    "4.6": "4.0.20",
-    "4.7": "4.0.20",
-    "4.8": "6.0.12",
-}
+# Emscripten version of Godot's OFFICIAL web export templates, per Godot minor version:
+# the `emscripten` column of THE version table (tools/godot_versions.py, with its sources).
+EMSCRIPTEN_FOR_GODOT: dict[str, str] = {row.godot: row.emscripten for row in ROWS}
 
 
 def required_emscripten(godot_version: str) -> str | None:
-    """The Emscripten version Godot `major.minor` builds its web templates with."""
-    m = re.match(r"(\d+)\.(\d+)", godot_version or "")
-    return EMSCRIPTEN_FOR_GODOT.get(f"{m.group(1)}.{m.group(2)}") if m else None
+    """The Emscripten version Godot `major.minor` builds its web templates with (None for a
+    Godot the table does not list: no guess, a side module must match exactly)."""
+    row = exact_row(godot_version)
+    return row.emscripten if row else None
 
 
 def installed_emscripten() -> str | None:

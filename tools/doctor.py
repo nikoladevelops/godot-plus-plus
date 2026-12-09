@@ -86,8 +86,17 @@ def install_hint(package: str, system: str | None = None) -> str:
 # ---------------------------------------------------------------- SDK discovery
 
 
-def android_ndk_version(godot_cpp: Path = GODOT_CPP) -> str | None:
-    """The NDK version godot-cpp builds with (tools/android.py ndk_version default)."""
+def android_ndk_version(godot_version: str | None = None) -> str | None:
+    """The NDK the plugin builds with: Godot's own for that version (the android_ndk column of
+    tools/godot_versions.py; default the configured Godot), else godot-cpp's default."""
+    from tools.godot_versions import configured_godot, row_for
+
+    row = row_for(godot_version if godot_version is not None else configured_godot())
+    return row.android_ndk if row else godot_cpp_ndk_version()
+
+
+def godot_cpp_ndk_version(godot_cpp: Path = GODOT_CPP) -> str | None:
+    """The NDK version godot-cpp builds with by default (tools/android.py ndk_version)."""
     try:
         text = (godot_cpp / "tools" / "android.py").read_text(encoding="utf-8")
     except OSError:
@@ -114,8 +123,8 @@ def find_android_sdk(env: Mapping[str, str], home: Path, system: str) -> Path | 
     return None
 
 
-def check_android(env: Mapping[str, str], home: Path, system: str, godot_cpp: Path = GODOT_CPP) -> Check:
-    ndk = android_ndk_version(godot_cpp) or "<see godot-cpp/tools/android.py>"
+def check_android(env: Mapping[str, str], home: Path, system: str, godot_version: str | None = None) -> Check:
+    ndk = android_ndk_version(godot_version) or "<see tools/godot_versions.py>"
     sdk = find_android_sdk(env, home, system)
     sdkmanager = f'sdkmanager --install "ndk;{ndk}"   (Android Studio: Settings > Android SDK > SDK Tools > NDK)'
     if sdk is None:
@@ -132,7 +141,8 @@ def check_android(env: Mapping[str, str], home: Path, system: str, godot_cpp: Pa
         return Check(
             "Android SDK + NDK",
             False,
-            f"SDK at {sdk}, but NDK {ndk} (the one godot-cpp uses) is missing; installed: {', '.join(have) or 'none'}",
+            f"SDK at {sdk}, but NDK {ndk} (the one your Godot's Android templates use) is missing; installed: "
+            f"{', '.join(have) or 'none'}",
             sdkmanager,
             required=False,
         )
@@ -318,7 +328,7 @@ def platform_check(
 
         return check_web(godot_version, installed_emscripten(), env, home, system)
     if target == "android":
-        return check_android(env, home, system)
+        return check_android(env, home, system, godot_version)
     if target in ("macos", "ios"):
         if system == "Darwin":
             ok = bool(which("xcrun"))

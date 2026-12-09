@@ -4,10 +4,12 @@ GODOT_BIN for the next steps (tools/run_tests.py reads it).
 
     python .github/scripts/install_godot.py 4.7.2-stable
     python .github/scripts/install_godot.py 4.8-rc1
+    python .github/scripts/install_godot.py 4.7.2-stable --arch x86_32   # the 32-bit editor (Linux, Windows)
 
 Any tag of github.com/godotengine/godot-builds works (stable, rc, beta, dev).
 Linux and Windows: x86_64, or arm64 on an ARM runner. Windows gets the
-*_console.exe (it prints to the pipes the runner reads).
+*_console.exe (it prints to the pipes the runner reads). --arch x86_32 takes the
+32-bit editor (it runs on an x86_64 runner: Windows natively, Linux with i386 libc).
 macOS: the universal build up to 4.7; from 4.8 the editor ships per
 architecture (macos.arm64 / macos.x86_64), so the runner's own is picked.
 """
@@ -24,16 +26,25 @@ from pathlib import Path
 
 
 def main() -> int:
-    if len(sys.argv) != 2:
+    args = sys.argv[1:]
+    want32 = False
+    if args[1:] == ["--arch", "x86_32"]:
+        want32, args = True, args[:1]
+    if len(args) != 1:
         print(__doc__)
         return 2
-    version = sys.argv[1]
+    version = args[0]
     system = platform.system()
     base = f"Godot_v{version}"
     arm = platform.machine().lower() in ("arm64", "aarch64")
+    if want32 and (arm or system not in ("Linux", "Windows")):
+        print("--arch x86_32: only on an x86_64 Linux or Windows runner")
+        return 2
     if system == "Linux":
-        arch = "arm64" if arm else "x86_64"
+        arch = "x86_32" if want32 else "arm64" if arm else "x86_64"
         assets, binary = [f"{base}_linux.{arch}.zip"], f"{base}_linux.{arch}"
+    elif system == "Windows" and want32:
+        assets, binary = [f"{base}_win32.exe.zip"], f"{base}_win32_console.exe"
     elif system == "Windows" and arm:
         assets, binary = [f"{base}_windows_arm64.exe.zip"], f"{base}_windows_arm64_console.exe"
     elif system == "Windows":
@@ -44,7 +55,8 @@ def main() -> int:
     else:
         print(f"unsupported runner OS: {system}")
         return 2
-    target = Path(os.environ.get("RUNNER_TEMP", tempfile.gettempdir())) / "godot" / version
+    folder = version + ("-32" if want32 else "")
+    target = Path(os.environ.get("RUNNER_TEMP", tempfile.gettempdir())) / "godot" / folder
     target.mkdir(parents=True, exist_ok=True)
     archive = None
     for asset in assets:

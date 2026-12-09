@@ -90,6 +90,32 @@ class AddonAndPresetTest(unittest.TestCase):
         self.assertTrue((project / "addons" / "my_plugin" / "my_plugin.gdextension").is_file())
         self.assertTrue((project / "main.gd").is_file())
 
+    def test_a_release_build_folder_becomes_a_plugin_whose_editor_loads_it(self) -> None:
+        from tools.config_manager import config
+
+        name = config.getPluginName()
+        bin_dir = self.tmp / "bin" / "linux"
+        bin_dir.mkdir(parents=True)
+        (bin_dir / f"lib{name}.linux.template_release.x86_64.single.so").write_bytes(b"\x7fELF")
+        addon = load_check.addon_from_build(self.tmp / "bin", self.tmp / "s")
+        self.assertEqual(addon.name, name)
+        self.assertTrue((addon / "bin" / "linux" / f"lib{name}.linux.template_release.x86_64.single.so").is_file())
+        manifest = (addon / f"{name}.gdextension").read_text(encoding="utf-8")
+        self.assertIn(f'linux.debug.x86_64 = "./bin/linux/lib{name}.linux.template_release.x86_64.single.so"', manifest)
+        self.assertNotIn("template_debug", manifest, "a release-only build: the editor entries load it")
+        self.assertIn("template_debug", (ROOT / f"{name}.gdextension").read_text(encoding="utf-8"), "repo untouched")
+
+    def test_a_build_folder_with_a_debug_build_keeps_the_manifest(self) -> None:
+        from tools.config_manager import config
+
+        name = config.getPluginName()
+        (self.tmp / "bin" / "linux").mkdir(parents=True)
+        (self.tmp / "bin" / "linux" / f"lib{name}.linux.template_debug.x86_64.single.so").write_bytes(b"x")
+        addon = load_check.addon_from_build(self.tmp / "bin", self.tmp / "s")
+        self.assertIn("template_debug", (addon / f"{name}.gdextension").read_text(encoding="utf-8"))
+        with self.assertRaises(SystemExit):
+            load_check.addon_from_build(self.tmp / "empty", self.tmp / "s2")
+
     def test_unsafe_or_unusable_zips_are_refused(self) -> None:
         with self.assertRaises(SystemExit):
             load_check.unpack_addon(self.make_zip({"../evil.gdextension": ""}), self.tmp)

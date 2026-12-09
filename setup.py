@@ -253,6 +253,10 @@ def main() -> None:
 CLI_COMMANDS: Final[dict[str, tuple[str, str]]] = {
     "api": ("api_lookup.py", "the real Godot API of your target version: api Node2D, api --search mouse"),
     "new-class": ("new_class.py", "write, register and test a new C++ class: new-class Weapon --base Resource"),
+    "versions": (
+        "godot_versions.py",
+        "the tool versions per Godot version (Emscripten, NDK, JDK, GUT, macOS/iOS minimums)",
+    ),
     "doctor": ("doctor.py", "what is installed and missing, with the fix for each (--platform web|android|...|all)"),
     "easy-setup": (
         "easy_setup.py",

@@ -117,11 +117,16 @@ on:
         default: true
 
 jobs:
+  # The plugin name, the tool versions of the target Godot (ONE table: tools/godot_versions.py,
+  # `python setup.py versions`) and the Godot releases the plugin is checked on.
   init-config:
     runs-on: ubuntu-22.04
     outputs:
       plugin_name: ${{ steps.get-name.outputs.plugin_name }}
       target_types: ${{ steps.set-matrix.outputs.target_types }}
+      versions: ${{ steps.versions.outputs.json }}
+      godot: ${{ steps.godot.outputs.godot }}
+      build_godot: ${{ steps.build-godot.outputs.tag }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -131,6 +136,23 @@ jobs:
         run: |
           PLUGIN_NAME=$(python3 -c "from tools.config_manager import config; print(config.getPluginName())")
           echo "plugin_name=$PLUGIN_NAME" >> $GITHUB_OUTPUT
+
+      - name: Tool versions of the target Godot (tools/godot_versions.py)
+        id: versions
+        run: python3 setup.py versions --github-output
+
+      - name: Godot versions to check on
+        id: godot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/godot_matrix.py --pin "${{ inputs.runtime_godot }}"
+
+      # The build jobs load their own library in the oldest of them (the target's own Godot).
+      - name: Godot of the build jobs' load check
+        id: build-godot
+        env:
+          GODOT: ${{ steps.godot.outputs.godot }}
+        run: echo "tag=$(python3 -c "import json, os; print(json.loads(os.environ['GODOT'])[0])")" >> "$GITHUB_OUTPUT"
 
       - name: Set matrix values
         id: set-matrix
@@ -156,14 +178,14 @@ jobs:
       matrix:
         target:
           [
-            { platform: linux, arch: x86_32, os: ubuntu-22.04, lto_input: "${{ github.event.inputs.lto_linux || 'auto' }}" },
-            { platform: linux, arch: x86_64, os: ubuntu-22.04, lto_input: "${{ github.event.inputs.lto_linux || 'auto' }}" },
+            { platform: linux, arch: x86_32, load_check: x86_32, os: ubuntu-22.04, lto_input: "${{ github.event.inputs.lto_linux || 'auto' }}" },
+            { platform: linux, arch: x86_64, load_check: native, os: ubuntu-22.04, lto_input: "${{ github.event.inputs.lto_linux || 'auto' }}" },
             { platform: linux, arch: arm32, os: ubuntu-22.04, lto_input: "${{ github.event.inputs.lto_linux || 'auto' }}" },
-            { platform: linux, arch: arm64, os: ubuntu-22.04-arm, lto_input: "${{ github.event.inputs.lto_linux || 'auto' }}" },
-            { platform: windows, arch: x86_32, os: windows-2025, lto_input: "${{ github.event.inputs.lto_windows || 'auto' }}" },
-            { platform: windows, arch: x86_64, os: windows-2025, lto_input: "${{ github.event.inputs.lto_windows || 'auto' }}" },
+            { platform: linux, arch: arm64, load_check: native, os: ubuntu-22.04-arm, lto_input: "${{ github.event.inputs.lto_linux || 'auto' }}" },
+            { platform: windows, arch: x86_32, load_check: x86_32, os: windows-2025, lto_input: "${{ github.event.inputs.lto_windows || 'auto' }}" },
+            { platform: windows, arch: x86_64, load_check: native, os: windows-2025, lto_input: "${{ github.event.inputs.lto_windows || 'auto' }}" },
             { platform: windows, arch: arm64, os: windows-2025, lto_input: "${{ github.event.inputs.lto_windows || 'auto' }}" },
-            { platform: macos, arch: universal, os: macos-15, lto_input: "${{ github.event.inputs.lto_macos || 'auto' }}" },
+            { platform: macos, arch: universal, load_check: native, os: macos-15, lto_input: "${{ github.event.inputs.lto_macos || 'auto' }}" },
             { platform: android, arch: x86_64, os: ubuntu-22.04, lto_input: "${{ github.event.inputs.lto_android || 'auto' }}" },
             { platform: android, arch: arm32, os: ubuntu-22.04, lto_input: "${{ github.event.inputs.lto_android || 'auto' }}" },
             { platform: android, arch: arm64, os: ubuntu-22.04, lto_input: "${{ github.event.inputs.lto_android || 'auto' }}" },
@@ -208,19 +230,15 @@ jobs:
         run: |
           sudo apt-get -o Acquire::Retries=3 update && sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends g++-arm-linux-gnueabihf
 
-      # Web: the extension must be built with the Emscripten of Godot's own web
-      # export templates (it is a side module of Godot's main module). The
-      # version comes from tools/build.py (EMSCRIPTEN_FOR_GODOT) for the Godot
-      # version in tools/config.json, the same table `python setup.py build-web` checks.
-      - name: Emscripten version for the target Godot
-        id: emver
-        if: ${{ matrix.target.platform == 'web' }}
-        shell: bash
+      # Web: the extension must be built with the Emscripten of Godot's own web export
+      # templates (it is a side module of Godot's main module); Android with the NDK of its
+      # Android templates. Both come from the target Godot's row of tools/godot_versions.py
+      # (init-config), the table `python setup.py build-web` / `doctor` check too.
+      - name: Fail without a known Emscripten
+        if: ${{ matrix.target.platform == 'web' && fromJson(needs.init-config.outputs.versions).emscripten == '' }}
         run: |
-          v=$(python3 -c "from tools.build import required_emscripten; from tools.config_manager import config; print(required_emscripten(config.getGodotVersion()) or '')")
-          if [ -z "$v" ]; then echo "::error::No Emscripten version known for this Godot version: add it to EMSCRIPTEN_FOR_GODOT in tools/build.py"; exit 1; fi
-          echo "version=$v" >> "$GITHUB_OUTPUT"
-          echo "Emscripten $v"
+          echo "::error::No Emscripten version known for this Godot version (add its row to tools/godot_versions.py)"
+          exit 1
 
       # The build dependencies of godot-cpp's setup action, at versions that run on
       # Node 24 (its composite action pins Node 20 ones: deprecation warnings).
@@ -233,14 +251,14 @@ jobs:
         if: ${{ matrix.target.platform == 'android' }}
         uses: nttld/setup-ndk@v1
         with:
-          ndk-version: r28b
+          ndk-version: ${{ fromJson(needs.init-config.outputs.versions).android_ndk_release }}
           link-to-sdk: true
 
       - name: Setup Emscripten
         if: ${{ matrix.target.platform == 'web' }}
         uses: emscripten-core/setup-emsdk@v16
         with:
-          version: ${{ steps.emver.outputs.version }}
+          version: ${{ fromJson(needs.init-config.outputs.versions).emscripten }}
           no-cache: true
 
       - name: Setup SCons
@@ -290,7 +308,7 @@ jobs:
       - name: Build
         env:
           SCONS_CACHE: ${{ (github.event_name != 'workflow_dispatch' || inputs.use_cache) && format('{0}/.scons-cache/{1}', github.workspace, steps.set-build-name.outputs.cache_name) || '' }}
-        run: python tools/ci_build.py build --platform=${{ matrix.target.platform }} --arch=${{ matrix.target.arch }} --target=${{ matrix.target-type }} --lto=${{ matrix.target.lto_input }} --threads=${{ matrix.target.threads }} --emscripten=${{ steps.emver.outputs.version }} --log=build.log
+        run: python tools/ci_build.py build --platform=${{ matrix.target.platform }} --arch=${{ matrix.target.arch }} --target=${{ matrix.target-type }} --lto=${{ matrix.target.lto_input }} --threads=${{ matrix.target.threads }} --emscripten=${{ matrix.target.platform == 'web' && fromJson(needs.init-config.outputs.versions).emscripten || '' }} --ndk=${{ matrix.target.platform == 'android' && fromJson(needs.init-config.outputs.versions).android_ndk || '' }} --log=build.log
 
       - name: Upload the build log
         if: ${{ failure() }}
@@ -332,6 +350,22 @@ jobs:
           name: ${{ steps.set-build-name.outputs.build_name }}
           path: ${{ github.workspace }}/bin
           retention-days: 1
+
+      # The library this job built, loaded by the official Godot editor of the target version
+      # on this runner (an empty project: editor load + a headless game run, tools/load_check.py):
+      # every target this runner can execute (x86_32 through the 32-bit editor). Android, iOS,
+      # web, Windows arm64 and Linux arm32 are cross-compiled here: the runtime check runs them.
+      - name: Install i386 runtime (the 32-bit Godot editor)
+        if: ${{ matrix.target.load_check == 'x86_32' && matrix.target.platform == 'linux' }}
+        run: sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends libc6-i386 > /dev/null
+      - name: Install Godot ${{ needs.init-config.outputs.build_godot }} (load check)
+        if: ${{ matrix.target.load_check != '' && matrix.target.load_check != null }}
+        shell: bash
+        run: python .github/scripts/install_godot.py ${{ needs.init-config.outputs.build_godot }} ${{ matrix.target.load_check == 'x86_32' && '--arch x86_32' || '' }}
+      - name: Load check (Godot ${{ needs.init-config.outputs.build_godot }} loads this build)
+        if: ${{ matrix.target.load_check != '' && matrix.target.load_check != null }}
+        shell: bash
+        run: python tools/load_check.py --from-build bin --work load_check
 
   merge:
     runs-on: ubuntu-22.04
@@ -453,32 +487,20 @@ jobs:
           path: "${{ env.PLUGIN_NAME }}_test_project.zip"
           retention-days: 7
 
-  plan:
-    name: Godot versions
-    runs-on: ubuntu-24.04
-    outputs:
-      godot: ${{ steps.pick.outputs.godot }}
-    steps:
-      - uses: actions/checkout@v7
-      - id: pick
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 .github/scripts/godot_matrix.py --pin "${{ inputs.runtime_godot }}"
-
   # A fresh, empty Godot project (tools/runtime_check/) with the plugin zip above is
   # exported for each platform and run; it calls the plugin's load check (register_types.cpp)
   # and the run fails on a missing "Plugin successfully loaded on" line, any error or
   # warning, a crash or a nonzero exit code (tools/load_check.py).
   runtime-check:
     name: Runtime check (${{ matrix.target.name }}, Godot ${{ matrix.godot }})
-    needs: [init-config, merge, plan]
+    needs: [init-config, merge]
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.runtime_check }}
     runs-on: ${{ matrix.target.os }}
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        godot: ${{ fromJson(needs.plan.outputs.godot) }}
+        godot: ${{ fromJson(needs.init-config.outputs.godot) }}
         target:
           - { name: Linux x86_64, os: ubuntu-24.04, preset: "Linux", templates: linux }
           - { name: Linux arm64, os: ubuntu-24.04-arm, preset: "Linux arm64", templates: linux }
@@ -524,6 +546,16 @@ jobs:
           python -m playwright install --with-deps chromium > /dev/null
           python tools/load_check.py --work load_check --addon plugin_zip/${{ env.PLUGIN_NAME }}.zip --export "${{ matrix.target.preset }}" --browser
 
+      - name: Tool versions of Godot ${{ matrix.godot }} (tools/godot_versions.py)
+        id: versions
+        shell: bash
+        run: python setup.py versions --godot ${{ matrix.godot }} --github-output
+      - name: JDK ${{ steps.versions.outputs.jdk }} (Godot's Android export)
+        if: ${{ matrix.target.templates == 'android' }}
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: ${{ steps.versions.outputs.jdk }}
       - name: Enable KVM (the Android emulator)
         if: ${{ matrix.target.templates == 'android' }}
         run: |
@@ -538,7 +570,7 @@ jobs:
           target: google_apis
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: JAVA_HOME="$JAVA_HOME_17_X64" python tools/load_check.py --work load_check --addon plugin_zip/${{ env.PLUGIN_NAME }}.zip --export Android --timeout 180
+          script: python tools/load_check.py --work load_check --addon plugin_zip/${{ env.PLUGIN_NAME }}.zip --export Android --timeout 180
 
       - name: iOS export, built with Xcode (unsigned, for a device)
         if: ${{ matrix.target.templates == 'ios' }}
