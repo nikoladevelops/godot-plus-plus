@@ -105,6 +105,8 @@ class AddonAndPresetTest(unittest.TestCase):
         manifest = (addon / f"{name}.gdextension").read_text(encoding="utf-8")
         self.assertIn(f'linux.debug.x86_64 = "./bin/linux/lib{name}.linux.template_release.x86_64.single.so"', manifest)
         self.assertNotIn("template_debug", manifest, "a release-only build: the editor entries load it")
+        self.assertNotIn("macos.release", manifest, "a library this build does not hold is left out")
+        self.assertNotIn("windows.release", manifest)
         self.assertIn("template_debug", (ROOT / f"{name}.gdextension").read_text(encoding="utf-8"), "repo untouched")
 
     def test_a_build_folder_with_a_debug_build_keeps_the_manifest(self) -> None:
