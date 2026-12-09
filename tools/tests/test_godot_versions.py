@@ -104,3 +104,24 @@ class CliTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TargetCommandTest(unittest.TestCase):
+    def test_an_unknown_target_is_refused_without_changing_anything(self) -> None:
+        import contextlib
+        import io
+
+        from tools import change_godot_target_version as target
+        from tools.config_manager import config
+
+        before = config.getGodotVersion()
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(target.set_target("3.9"), 1)
+        self.assertIn("has no Godot 3.9 API", err.getvalue())
+        self.assertEqual(config.getGodotVersion(), before)
+
+    def test_setup_offers_the_target_command(self) -> None:
+        text = (ROOT / "setup.py").read_text(encoding="utf-8")
+        self.assertIn('"target": (', text)
+        self.assertIn("change_godot_target_version.py", text)

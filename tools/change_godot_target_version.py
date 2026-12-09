@@ -1,4 +1,10 @@
-"""Switches the Godot target version + API file. Run: python tools/change_godot_target_version.py"""
+"""Switches the Godot target version + API file.
+
+    python setup.py target            # pick from a list (the menu's Change Godot Target Version)
+    python setup.py target 4.5        # no prompts: the plugin then loads in Godot 4.5 and every newer Godot
+
+The target is the OLDEST Godot your plugin supports: godot-cpp compiles against that API, the
+manifest's compatibility_minimum says so, and CI tests from it up to the newest Godot."""
 
 from __future__ import annotations
 
@@ -186,7 +192,43 @@ def select_godot_target_version() -> None:
             print(f"Invalid selection! Please enter a number between 1 and {len(versions)}, or 'q'.")
 
 
+def set_target(version: str) -> int:
+    """No prompts: targets the API of Godot `version` (major.minor) and cleans the old objects."""
+    versions = discover_extension_apis()
+    match = [v for v in versions if v["version"] == version.strip()]
+    if not match:
+        known = ", ".join(v["version"] for v in versions)
+        print(f"godot-cpp has no Godot {version} API (it has: {known}).", file=sys.stderr)
+        return 1
+    selected = match[0]
+    config.setGodotVersion(selected["version"])
+    config.setExtensionApiPath(selected["relative_path"])
+    set_compatibility_minimum(selected["version"])
+    if run_scons_clean(quiet=True) != 0:
+        print("Warning: SCons clean failed; stale objects may linger.", file=sys.stderr)
+    print(f"Target: Godot {selected['version']} ({selected['relative_path']}); compatibility_minimum updated.")
+    from tools.godot_versions import row_for
+
+    row = row_for(selected["version"])
+    if row is not None:
+        print(
+            f"Its tools (tools/godot_versions.py): Emscripten {row.emscripten}, Android NDK {row.android_ndk_release}, "
+            f"JDK {row.jdk}, macOS {row.macos_min}+, iOS {row.ios_min}+. CI reads the same table."
+        )
+    from tools.gut_versions import retarget_note
+
+    note = retarget_note(selected["version"])
+    if note:
+        print(note)
+    if config.getSelectedBuildProfile() not in ("", "none"):
+        print("A build profile is selected: regenerate it for the new API (python setup.py > Edit Build Profile).")
+    print("Rebuild now: python setup.py build-debug, then python setup.py check.")
+    return 0
+
+
 if __name__ == "__main__":
+    if len(sys.argv) > 1:
+        sys.exit(set_target(sys.argv[1]))
     try:
         select_godot_target_version()
     except KeyboardInterrupt:

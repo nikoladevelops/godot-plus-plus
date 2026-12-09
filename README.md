@@ -121,6 +121,24 @@ new target by itself.
 Your Godot game does not have to live in this repository: `python setup.py` > `[1]` > **Select Godot Project
 Folder** points the builds at any project on your disk, so only your C++ code needs to be on GitHub.
 
+### Supporting Older Godot Versions
+
+A plugin built against the Godot 4.N API loads in Godot 4.N and every newer Godot, never in an older one. Easy
+Setup picks the newest API your Godot can load. To reach more users, target the oldest Godot you want to
+support:
+
+```sh
+python setup.py target 4.5        # compatibility_minimum = "4.5", godot-cpp compiles the 4.5 API
+python setup.py build-debug && python setup.py check
+```
+
+Your code then only sees the 4.5 API (a method added in 4.6 is a compile error, so nothing breaks at runtime
+on 4.5). Commit the change: CI builds against that API and runs every build on the target's own Godot, the
+newest stable and the newest beta or release candidate (**Run workflow** > *Runtime check Godot versions*
+takes an exact list, such as `4.5.2-stable,4.6.3-stable,4.7.2-stable,4.8-rc3`). The tools of each Godot
+(Emscripten, Android NDK, JDK, Apple minimums) follow the target by themselves: see
+[Tool versions per Godot version](#tool-versions-per-godot-version).
+
 ---
 
 ## Your Daily Loop
@@ -209,7 +227,8 @@ Every command runs without the menu and never waits for input (scripts, CI, AI a
 | `python setup.py format [--check]` | clang-format the C++ in `src/` (Godot's style). |
 | `python setup.py portability` | Catches, on any OS, the C++ only MSVC or Clang reject. |
 | `python setup.py docs [--check]` | The class reference in one go: build, regenerate `doc_classes/*.xml`, list what is undocumented, rebuild, verify in an editor that Help shows it. |
-| `python setup.py check` | Every local gate in order (tool tests, editor configs, format, portability, build, self-test, suites, editor smoke); stops at the first failure. |
+| `python setup.py check` | Every local gate in order (tool tests, editor configs, format, portability, build, self-test, suites, editor smoke, load check); stops at the first failure. |
+| `python setup.py target 4.5` | The oldest Godot your plugin supports (see [Supporting Older Godot Versions](#supporting-older-godot-versions)); no version: pick from a list. |
 | `python setup.py editor` / `run` | Open `test_project` in the Godot editor / run its main scene; prints the pid for a debugger. |
 | `python setup.py export-web` / `serve-web` | Export the test project for the web and open it in your browser (see [Web](#web)). |
 | `python setup.py check-binary` | Will a built Linux library run on other people's machines? (glibc version, CPU level) |
@@ -550,6 +569,12 @@ What to expect:
 - **Time.** The first run compiles everything: 3-10 minutes per platform (the 15 platform jobs run side by
   side; the whole Godot API is compiled while no build profile is selected). Later runs take the unchanged
   files from the cache and are much faster.
+- **Every build is run.** After compiling, each of the 15 jobs exports a fresh game with the library it just
+  built and runs it (its own runtime check: Linux and Windows as desktop games, macOS on Apple Silicon and
+  Intel, the web in headless Chromium, Android in an emulator, iOS built with Xcode), on each Godot version the
+  run tests: a few minutes more per job. The game prints `Plugin successfully loaded on <OS>, <arch>, Godot
+  <version>: <plugin>` from your C++ (the load check class in `register_types.cpp`), and the step fails without
+  that line or on any error, warning or crash. A failing job keeps its log; nothing is merged or released.
 - **Downloads.** `finished_unzip_me` (the plugin) and `test_project_unzip_me` are on the run's **Summary**
   page for seven days.
 - **Logs stay short.** Each build step prints its progress, its warnings and, when it fails, the compiler

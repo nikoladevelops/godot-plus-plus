@@ -293,6 +293,10 @@ CLI_COMMANDS: Final[dict[str, tuple[str, str]]] = {
     "update-template": ("update_template.py", "update the template's tools to the newest Godot++ (your code is kept)"),
     "check-binary": ("check_binary.py", "will a built Linux library run on other machines? (glibc + CPU level)"),
     "rename": ("renaming.py", "rename the plugin everywhere: python setup.py rename my_plugin"),
+    "target": (
+        "change_godot_target_version.py",
+        "the oldest Godot your plugin supports: target 4.5 (no version: pick from a list)",
+    ),
     "update-icons": ("update_icons.py", "copy icons/*.svg into the addon and the [icons] block of the manifest"),
     "export": ("export_plugin.py", "zip bin/ + manifest + icons into releases/<name>.zip (Asset Library ready)"),
     "export-test-project": (
@@ -325,7 +329,7 @@ def print_cli_help() -> None:
 
 
 # Arguments of the commands whose tool has no argument parser of its own.
-COMMAND_USAGE: Final[dict[str, str]] = {"rename": " <new_name>"}
+COMMAND_USAGE: Final[dict[str, str]] = {"rename": " <new_name>", "target": " [4.5]"}
 
 
 def tool_has_options(script: str) -> bool:

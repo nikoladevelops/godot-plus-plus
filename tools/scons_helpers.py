@@ -401,12 +401,10 @@ def build_profile_hint(output: str, profile: str) -> str | None:
     )
 
 
-def run_scons_clean() -> int:
-    """Run scons -c to clean build files. Returns exit code."""
+def run_scons_clean(quiet: bool = False) -> int:
+    """Run scons -c to clean build files (quiet: no line per removed file). Returns exit code."""
 
-    scons_args = _resolve_scons_command() + [
-        "-c",
-    ]
+    scons_args = _resolve_scons_command() + ["-c", *(["-s"] if quiet else [])]
 
     print("Starting SCons clean process")
     from tools.file_utils import quote_cmd as _quote
